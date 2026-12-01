@@ -11,7 +11,6 @@ class Fighter {
   constructor(game, chId, side, alt) {
     this.game = game;
     this.ch = CHARACTERS[chId];
-    this.img = ASSETS[chId];
     this.side = side;
     this.alt = alt;          // mirror-match palette swap
     this.cash = 0;
@@ -196,8 +195,9 @@ class Fighter {
     this.sf++;
     if (this.ch.special === 'hat') {
       if (this.sf === 14) {
-        const sh = this.localToWorld(...this.handPos());
-        this.game.projectiles.push(new HatProjectile(this.game, this, sh[0], this.y - 150));
+        const [tx, ty] = this.frameTip(this.frameName(this.ch.pose.throw, false));
+        const [wx, wy] = this.localToWorld(tx, ty);
+        this.game.projectiles.push(new HatProjectile(this.game, this, wx, wy));
         this.hatOut = true;
         SFX.play('hatThrow');
       }
@@ -254,51 +254,47 @@ class Fighter {
     }
   }
 
-  // ---------------------------------------------------------------- geometry
-  legSY(p = this.pose) { return (p.legSY != null ? p.legSY : 1) * (1 - 0.42 * p.crouch); }
-  legLen(i, p = this.pose) { return this.legSY(p) * (p.stretch ? p.stretch[i] : 1); }
-  hipLocalY(p = this.pose) { return -(this.ch.h - this.ch.hipY) * this.ch.s * this.legSY(p) + p.bodyY; }
+  // ---------------------------------------------------------------- frames
+  // Standing height on screen (from the idle frame)
+  get H() { return FRAMES[this.ch.id].guard.h * this.ch.s; }
 
-  // source-sprite point on the upper body -> local (facing right, origin = feet)
-  upperToLocal(sx, sy, p = this.pose) {
-    const s = this.ch.s;
-    const [rx, ry] = rot((sx - this.ch.ax) * s, (sy - this.ch.hipY) * s, p.lean);
-    return [rx, ry + this.hipLocalY(p)];
+  // pick the hatless variant of a frame when Arbie's hat is out
+  frameName(base, hatOn = !this.hatOut) {
+    if (this.ch.hasHat && !hatOn && FRAMES[this.ch.id][base + '_nohat']) return base + '_nohat';
+    return base;
   }
+  fmeta(name) { return FRAMES[this.ch.id][name]; }
+  fscale(name) { return this.ch.s * ((this.ch.frameScale && this.ch.frameScale[name.replace('_nohat', '')]) || 1); }
 
-  shoulderLocal(p = this.pose) { return this.upperToLocal(...this.ch.shoulder, p); }
-
-  handPos(p = this.pose) {
-    const [sx, sy] = this.shoulderLocal(p);
-    const L = this.ch.armLen * this.ch.s * p.arm;
-    return [sx + Math.cos(p.armAng) * L, sy + Math.sin(p.armAng) * L];
+  // frame pixel -> local coords (facing right, origin at feet, before pose transform)
+  frameToLocal(name, fx, fy) {
+    const F = this.fmeta(name), s = this.fscale(name);
+    return [(fx - F.ax) * s, (fy - F.h) * s];
   }
-
-  footPos(i, p = this.pose) {
-    const ch = this.ch, s = ch.s;
-    const [px, py] = ch.legPivots[i], [fx, fy] = ch.feet[i];
-    const [rx, ry] = rot((fx - px) * s, (fy - py) * s * this.legLen(i, p), p.legs[i]);
-    return [rx + (px - ch.ax) * s, ry + this.hipLocalY(p)];
+  // a frame's forward-most point (fist / foot / nose), in local coords
+  frameTip(name) {
+    const F = this.fmeta(name), [tx, up] = F.tip;
+    return this.frameToLocal(name, tx, F.h - up);
   }
-
-  kneePos(i, p = this.pose) {
-    const ch = this.ch, s = ch.s;
-    const [px, py] = ch.legPivots[i], [fx, fy] = ch.feet[i];
-    const [rx, ry] = rot((fx - px) * s * 0.55, (fy - py) * s * this.legLen(i, p) * 0.55, p.legs[i]);
-    return [rx + (px - ch.ax) * s, ry + this.hipLocalY(p)];
+  // apply the pose's tilt / vertical offset to a local point
+  posed(lx, ly, p = this.pose) {
+    if (p.tilt) {
+      const [rx, ry] = rot(lx, ly + p.pc, p.tilt);
+      lx = rx; ly = ry - p.pc;
+    }
+    return [lx, ly + p.dy];
   }
-
   localToWorld(lx, ly) { return [this.x + lx * this.facing, this.y + ly]; }
 
   hurtbox() {
     if (this.invuln > 0 || this.state === 'ko') return null;
-    const s = this.ch.s, H = this.ch.h * s, W = this.ch.hurtW;
+    const H = this.H, W = this.ch.hurtW;
     if (this.state === 'special' && this.ch.special === 'torpedo' && this.sf >= 12 && this.sf < 40) {
-      return { x: this.x - H / 2, y: this.y - 115, w: H, h: 115 };
+      return { x: this.x - 140, y: this.y - 110, w: 280, h: 110 };
     }
     let h = H;
-    if (this.crouching) h *= 0.64;
-    else if (!this.grounded) h *= 0.82;
+    if (this.crouching) h *= 0.68;
+    else if (!this.grounded) h *= 0.85;
     const top = this.grounded ? this.y - h : this.y - h - 20;
     return { x: this.x - W / 2, y: top, w: W, h: this.grounded ? h : h + 20 };
   }
@@ -306,128 +302,104 @@ class Fighter {
   hitboxes() {
     if (!this.moveActive()) return [];
     const p = this.pose;
-    const pts = [];
-    if (this.state === 'special') { // torpedo head
-      const H = this.ch.h * this.ch.s;
-      pts.push([H / 2 - 25, -60, 42], [H / 2 - 80, -60, 34]);
-    } else if (this.move.limb === 'arm') {
-      const [sx, sy] = this.shoulderLocal();
-      const [hx, hy] = this.handPos();
-      pts.push([hx, hy, 18], [lerp(sx, hx, 0.6), lerp(sy, hy, 0.6), 14]);
-    } else {
-      const [fx, fy] = this.footPos(1);
-      const [kx, ky] = this.kneePos(1);
-      pts.push([fx, fy, 24], [kx, ky, 18]);
-    }
-    return pts.map(([lx, ly, r]) => { const [wx, wy] = this.localToWorld(lx, ly); return { x: wx, y: wy, r }; });
+    const [tx, ty] = this.frameTip(p.frame);
+    const pts = this.state === 'special'
+      ? [[tx - 20, ty, 32], [tx - 90, ty, 38]]                                   // torpedo nose + body
+      : [[tx - 6, ty, 22], [lerp(tx, 0, 0.35), lerp(ty, -this.H * 0.55, 0.35), 18]];
+    return pts.map(([lx, ly, r]) => {
+      const [px, py] = this.posed(lx, ly);
+      const [wx, wy] = this.localToWorld(px, py);
+      return { x: wx, y: wy, r };
+    });
   }
 
   // ---------------------------------------------------------------- pose
   computePose() {
-    const p = { lean: 0, crouch: 0, bodyY: 0, legs: [0, 0], legSY: null, arm: 0, armAng: 0,
-                whole: null, wholeCY: 0, hatOn: !this.hatOut, hatInHand: false };
-    const ch = this.ch, H = ch.h * ch.s, a = this.anim;
-    const standCY = -H / 2;
-    const lieCY = -ch.w * ch.s * 0.42;
+    const ch = this.ch, P = ch.pose, H = this.H, a = this.anim;
+    const p = { frame: P.idle, dy: 0, tilt: 0, pc: 0 };
     const ext = m => {
       if (this.mf < m.su) return 0.25 * this.mf / m.su;
       if (this.mf < m.su + m.act) return 1;
       return Math.max(0, 1 - (this.mf - m.su - m.act) / m.rec);
     };
+    const lie = () => H / 2 - this.fmeta(P.down).w * this.fscale(P.down) * 0.3;
     switch (this.state) {
       case 'idle': case 'intro':
-        p.bodyY = Math.sin(a * 0.08) * 2;
-        p.lean = 0.03 + Math.sin(a * 0.08) * 0.015;
-        p.legs = [0.05, -0.05];
+        p.dy = Math.sin(a * 0.08) * 1.5;
         break;
-      case 'walk': {
-        const dirSign = Math.sign(this.vx) * this.facing;
-        const ph = a * 0.2 * dirSign;
-        p.legs = [Math.sin(ph) * 0.32, -Math.sin(ph) * 0.32];
-        p.bodyY = -Math.abs(Math.cos(ph)) * 3;
-        p.lean = 0.05 * dirSign;
+      case 'walk':
+        p.frame = Math.floor(a / 9) % 2 ? P.walk : P.idle;
+        p.dy = -Math.abs(Math.sin(a * 0.35)) * 2;
         break;
-      }
       case 'crouch':
-        p.crouch = 1; p.lean = 0.1; p.legs = [0.28, -0.28];
+        p.frame = P.crouch;
         break;
       case 'jump':
+        p.frame = P.jump;
         if (this.jumpDir !== 0) {
-          // somersault on diagonal jumps
           const air = Math.abs(2 * JUMP_V / GRAV);
-          p.whole = clamp(this.t / air, 0, 1) * Math.PI * 2 * this.jumpDir;
-          p.wholeCY = standCY + 20;
-          if (Math.abs(p.whole) > Math.PI * 1.85) p.whole = null; // straighten for landing
+          const k = clamp(this.t / air, 0, 1);
+          if (k < 0.92) { p.tilt = k / 0.92 * Math.PI * 2 * this.jumpDir; p.pc = H * 0.5; }
         }
-        p.legs = [0.5, -0.7]; p.legSY = 0.78; p.lean = 0.05;
         break;
       case 'attack': {
         const m = this.move, e = ext(m);
-        if (m.air) { p.legs = [0.5, -0.6]; p.legSY = 0.8; }
-        if (m.crouch) p.crouch = 1;
-        if (m.limb === 'arm') {
-          p.arm = e; p.armAng = m.ang; p.lean = 0.14 * e + (m.crouch ? 0.08 : 0);
-        } else {
-          p.legs[1] = lerp(m.air ? -0.6 : 0, m.ang, e);
-          p.stretch = [1, 1 + (ch.kickStretch || 0) * e];
-          p.legs[0] = m.crouch ? 0.35 : 0.15 * e + (m.air ? 0.5 : 0);
-          p.lean = m.crouch ? 0.12 : -0.2 * e;
-          if (m.air) p.legSY = 0.92;
-        }
+        const base = m.air ? P.jump : m.crouch ? P.crouch : P.idle;
+        p.frame = this.mf >= m.su / 2 && e > 0.35 ? ch.moves[m.name] : base;
         break;
       }
       case 'special':
         if (ch.special === 'hat') {
-          const sf = this.sf;
-          p.hatOn = false;
-          if (sf < 8) { p.arm = 0.85; p.armAng = lerp(-1.6, -2.7, sf / 8); p.hatInHand = true; p.lean = -0.08; }
-          else if (sf < 14) { p.arm = 0.95; p.armAng = lerp(-2.7, -0.1, (sf - 8) / 6); p.hatInHand = true; p.lean = 0.12; }
-          else { p.arm = Math.max(0, 1 - (sf - 14) / 18); p.armAng = -0.1; p.lean = 0.12 * p.arm; }
+          if (this.sf < 14) p.frame = P.windup;
+          else if (this.sf < 14 + 12) p.frame = P.throw;
+          else p.frame = P.idle;
         } else {
           const sf = this.sf;
-          if (sf < 12) { p.crouch = sf / 12; p.lean = -0.25 * sf / 12; p.legs = [0.3, -0.3]; }
-          else if (sf < 40) { p.whole = Math.PI / 2; p.wholeCY = -62; }
+          if (sf < 12) p.frame = P.crouch;
+          else if (sf < 18) p.frame = P.launch;
+          else if (sf < 40) { p.frame = P.torpedo; p.dy = -8 + Math.sin(sf * 0.8) * 2; }
           else {
             const k = clamp((sf - 40) / 24, 0, 1);
-            p.whole = Math.PI / 2 + k * Math.PI * 1.5; // tumble forward and land upright
-            p.wholeCY = lerp(-62, standCY, k);
-            if (k >= 1) p.whole = null;
+            p.frame = P.jump; p.pc = H * 0.5;
+            p.tilt = k < 0.95 ? Math.PI * 2 * k : 0;
+            p.dy = -Math.sin(k * Math.PI) * 40;
           }
         }
         break;
       case 'hitstun': {
         const k = this.stun / this.stunMax;
-        p.lean = -0.32 * k; p.legs = [0.12, 0.05]; p.bodyY = 4 * k;
-        if (!this.grounded) { p.whole = -0.5; p.wholeCY = standCY; }
+        p.frame = P.hit; p.tilt = -0.28 * k; p.pc = 0;
+        if (!this.grounded) { p.tilt = -0.6; p.pc = H * 0.5; }
         break;
       }
       case 'blockstun':
-        p.lean = -0.08; p.arm = 0.45; p.armAng = -1.15;
-        if (this.input.down) p.crouch = 1;
+        p.frame = this.input.down ? P.crouchBlock : P.block;
+        p.tilt = -0.05;
         break;
-      case 'knockdown': case 'ko':
+      case 'knockdown': case 'ko': {
+        p.frame = P.down; p.pc = H * 0.5;
         if (this.kd === 'fall') {
-          p.whole = -clamp(this.t / 16, 0, 1) * Math.PI / 2;
-          p.wholeCY = lerp(standCY, lieCY, clamp(this.t / 16, 0, 1));
+          const k = clamp(this.t / 16, 0, 1);
+          p.tilt = -k * Math.PI / 2; p.dy = k * lie();
         } else if (this.kd === 'lie') {
-          p.whole = -Math.PI / 2; p.wholeCY = lieCY + (this.t < 6 ? -Math.sin(this.t / 6 * Math.PI) * 10 : 0);
+          p.tilt = -Math.PI / 2; p.dy = lie() - (this.t < 6 ? Math.sin(this.t / 6 * Math.PI) * 10 : 0);
         } else {
           const k = clamp(this.t / 20, 0, 1);
-          p.whole = -Math.PI / 2 * (1 - k); p.wholeCY = lerp(lieCY, standCY, k);
-          if (k >= 1) p.whole = null;
+          p.tilt = -Math.PI / 2 * (1 - k); p.dy = (1 - k) * lie();
         }
         break;
+      }
       case 'win':
-        p.arm = 1; p.armAng = -1.45; p.bodyY = -Math.abs(Math.sin(a * 0.12)) * 14;
-        p.legs = [0.1, -0.1]; p.lean = -0.05;
+        p.frame = P.win; p.dy = -Math.abs(Math.sin(a * 0.12)) * 18;
         break;
     }
+    p.frame = this.frameName(p.frame);
     return p;
   }
 
   // ---------------------------------------------------------------- render
   draw(ctx) {
-    const ch = this.ch, s = ch.s, p = this.pose, img = this.img;
+    const ch = this.ch, p = this.pose;
     // shadow
     const sh = clamp(1 - (GROUND - this.y) / 300, 0.3, 1);
     ctx.save();
@@ -444,104 +416,23 @@ class Fighter {
     if (this.state === 'blockstun' && this.stun > this.stunMax - 4) filters.push('brightness(1.5) saturate(0.6)');
     if (filters.length) ctx.filter = filters.join(' ');
 
-    if (p.whole != null) {
-      const cx0 = (ch.w / 2 - ch.ax) * s;
-      ctx.translate(cx0, p.wholeCY);
-      ctx.rotate(p.whole);
-      ctx.translate(-ch.w / 2 * s, -ch.h / 2 * s);
-      ctx.scale(s, s);
-      const top = ch.hasHat && !p.hatOn ? ch.hatY : 0;
-      ctx.drawImage(img, 0, top, ch.w, ch.h - top, 0, top, ch.w, ch.h - top);
-      if (ch.hasHat && !p.hatOn) this.drawDome(ctx);
-    } else {
-      const lsy = this.legSY(p);
-      const hip = this.hipLocalY(p);
-      // legs (back first)
-      for (const i of [0, 1]) {
-        const [px] = ch.legPivots[i];
-        const x0 = i === 0 ? 0 : ch.legSplit, x1 = i === 0 ? ch.legSplit + 6 : ch.w;
-        const top = ch.hipY - 6;
-        ctx.save();
-        ctx.translate((px - ch.ax) * s, hip);
-        ctx.rotate(p.legs[i]);
-        ctx.scale(1, this.legLen(i, p));
-        ctx.drawImage(img, x0, top, x1 - x0, ch.h - top, (x0 - px) * s, (top - ch.hipY) * s, (x1 - x0) * s, (ch.h - top) * s);
-        ctx.restore();
-      }
-      // upper body
+    ctx.translate(0, p.dy);
+    if (p.tilt) { ctx.translate(0, -p.pc); ctx.rotate(p.tilt); ctx.translate(0, p.pc); }
+
+    const name = p.frame, F = this.fmeta(name), img = ASSETS[ch.id][name], s = this.fscale(name);
+    const ox = -F.ax * s, oy = -F.h * s;
+    ctx.drawImage(img, ox, oy, F.w * s, F.h * s);
+
+    // keep logos readable when a mascot faces left
+    if (F.logo && this.facing < 0) {
+      const [lx, ly, lw, lh] = F.logo;
       ctx.save();
-      ctx.translate(0, hip);
-      ctx.rotate(p.lean);
-      const top = ch.hasHat ? ch.hatY : 0;
-      const bot = ch.hipY + 10;
-      if (ch.frontal && this.facing < 0) {
-        // front-facing mascot: un-mirror the torso so logos read correctly
-        ctx.save(); ctx.scale(-1, 1);
-        ctx.drawImage(img, 0, top, ch.w, bot - top, -(ch.w - ch.ax) * s, (top - ch.hipY) * s, ch.w * s, (bot - top) * s);
-        ctx.restore();
-      } else ctx.drawImage(img, 0, top, ch.w, bot - top, -ch.ax * s, (top - ch.hipY) * s, ch.w * s, (bot - top) * s);
-      if (ch.hasHat) {
-        ctx.save();
-        ctx.translate(-ch.ax * s, -ch.hipY * s);
-        ctx.scale(s, s);
-        if (p.hatOn) {
-          const [hx, hy, hw, hh] = ch.hatSrc;
-          ctx.drawImage(img, hx, hy, hw, hh, hx, hy, hw, hh);
-        } else this.drawDome(ctx);
-        ctx.restore();
-      }
+      ctx.translate(ox + (lx + lw / 2) * s, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(img, lx, ly, lw, lh, -lw * s / 2, oy + ly * s, lw * s, lh * s);
       ctx.restore();
-      // procedural arm
-      if (p.arm > 0.02) this.drawArm(ctx, p);
     }
     ctx.restore();
-  }
-
-  drawDome(ctx) {
-    const d = this.ch.dome;
-    ctx.fillStyle = d.color;
-    ctx.beginPath(); ctx.ellipse(d.x, d.y, d.rx, d.ry, 0, Math.PI, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.beginPath(); ctx.ellipse(d.x - 16, d.y - 14, 14, 5, -0.2, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#3a2a20'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(d.x - 4, d.y - d.ry); ctx.quadraticCurveTo(d.x + 6, d.y - d.ry - 14, d.x + 14, d.y - d.ry - 4); ctx.stroke();
-  }
-
-  drawArm(ctx, p) {
-    const ch = this.ch, s = ch.s;
-    const [sx, sy] = this.shoulderLocal(p);
-    const [hx, hy] = this.handPos(p);
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = ch.sleeveDark; ctx.lineWidth = ch.armW * s + 4;
-    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(hx, hy); ctx.stroke();
-    ctx.strokeStyle = ch.sleeve; ctx.lineWidth = ch.armW * s;
-    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(hx, hy); ctx.stroke();
-    // highlight
-    ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = ch.armW * s * 0.3;
-    ctx.beginPath(); ctx.moveTo(sx, sy - ch.armW * s * 0.2); ctx.lineTo(hx, hy - ch.armW * s * 0.2); ctx.stroke();
-    if (ch.id === 'arbie') { // white shirt cuff
-      const k = 0.88;
-      ctx.strokeStyle = '#f4f4f0'; ctx.lineWidth = ch.armW * s * 0.85; ctx.lineCap = 'butt';
-      ctx.beginPath(); ctx.moveTo(lerp(sx, hx, k), lerp(sy, hy, k)); ctx.lineTo(lerp(sx, hx, 0.97), lerp(sy, hy, 0.97)); ctx.stroke();
-    } else { // green glove cuff
-      const k = 0.85;
-      ctx.strokeStyle = '#5fbf3a'; ctx.lineWidth = ch.armW * s * 1.1; ctx.lineCap = 'butt';
-      ctx.beginPath(); ctx.moveTo(lerp(sx, hx, k), lerp(sy, hy, k)); ctx.lineTo(lerp(sx, hx, 0.93), lerp(sy, hy, 0.93)); ctx.stroke();
-    }
-    const r = ch.handR * s;
-    ctx.fillStyle = ch.hand; ctx.strokeStyle = ch.handDark; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(hx, hy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    // knuckle lines
-    ctx.strokeStyle = ch.handDark; ctx.lineWidth = 1.2;
-    for (let i = -1; i <= 1; i++) {
-      ctx.beginPath(); ctx.moveTo(hx + r * 0.35, hy + i * r * 0.45); ctx.lineTo(hx + r * 0.85, hy + i * r * 0.45); ctx.stroke();
-    }
-    if (p.hatInHand) {
-      const [hx0, hy0, hw, hh] = ch.hatSrc;
-      ctx.save(); ctx.translate(hx, hy); ctx.rotate(p.armAng + Math.PI / 2);
-      ctx.drawImage(this.img, hx0, hy0, hw, hh, -hw * s / 2, -hh * s * 0.9, hw * s, hh * s);
-      ctx.restore();
-    }
   }
 }
 
@@ -549,6 +440,7 @@ class HatProjectile {
   constructor(game, owner, x, y) {
     this.game = game; this.owner = owner;
     this.x = x; this.y = y; this.vx = 8.5 * owner.facing; this.t = 0;
+    this.baseY = owner.y - 150;
     this.returning = false; this.hitDone = false; this.spin = 0; this.dead = false;
     this.trail = [];
   }
@@ -559,11 +451,11 @@ class HatProjectile {
     this.trail.push([this.x, this.y]); if (this.trail.length > 6) this.trail.shift();
     if (!this.returning) {
       this.x += this.vx;
-      this.y += Math.sin(this.t * 0.15) * 0.6;
+      this.y += (this.baseY - this.y) * 0.2 + Math.sin(this.t * 0.15) * 0.6;
       if (this.t > 46 || this.x < -40 || this.x > 1000) this.returning = true;
     } else {
       const o = this.owner;
-      const tx = o.x, ty = o.y - o.ch.h * o.ch.s * 0.85;
+      const tx = o.x, ty = o.y - o.H * 0.92;
       const dx = tx - this.x, dy = ty - this.y, d = Math.hypot(dx, dy);
       const sp = Math.min(11, 4 + this.t * 0.08);
       if (d < 18) { this.dead = true; o.hatOut = false; SFX.play('coin'); return; }
@@ -572,19 +464,20 @@ class HatProjectile {
     if (this.t % 9 === 0) SFX.play('whoosh');
   }
   draw(ctx) {
-    const o = this.owner, ch = o.ch, s = ch.s;
-    const [hx, hy, hw, hh] = ch.hatSrc;
+    const o = this.owner, img = ASSETS[o.ch.id].hat, F = FRAMES[o.ch.id].hat, s = o.ch.s * 0.9;
+    const w = F.w * s, h = F.h * s;
     ctx.save();
     if (o.alt) ctx.filter = 'hue-rotate(150deg)';
     this.trail.forEach(([tx, ty], i) => {
       ctx.globalAlpha = (i + 1) / this.trail.length * 0.25;
-      ctx.drawImage(o.img, hx, hy, hw, hh, tx - hw * s / 2, ty - hh * s / 2, hw * s, hh * s);
+      ctx.drawImage(img, tx - w / 2, ty - h / 2, w, h);
     });
     ctx.globalAlpha = 1;
     ctx.translate(this.x, this.y);
-    ctx.rotate(Math.sin(this.spin) * 0.25);
+    ctx.scale(Math.sign(this.vx) || 1, 1);
+    ctx.rotate(Math.sin(this.spin) * 0.3);
     ctx.scale(0.55 + 0.45 * Math.abs(Math.cos(this.spin)), 1);
-    ctx.drawImage(o.img, hx, hy, hw, hh, -hw * s / 2, -hh * s / 2, hw * s, hh * s);
+    ctx.drawImage(img, -w / 2, -h / 2, w, h);
     ctx.restore();
   }
 }

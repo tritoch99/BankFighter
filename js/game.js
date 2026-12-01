@@ -32,14 +32,17 @@ const Game = {
     };
     addEventListener('resize', fit); fit();
     Input.init();
-    let loaded = 0;
+    const jobs = [];
     for (const id of Object.keys(CHARACTERS)) {
-      const img = new Image();
-      img.onload = () => { if (++loaded === Object.keys(CHARACTERS).length) this.ready(); };
-      img.onerror = () => { this.scene = 'error'; };
-      img.src = CHARACTERS[id].img;
-      ASSETS[id] = img;
+      ASSETS[id] = {};
+      for (const name of Object.keys(FRAMES[id])) {
+        const img = new Image();
+        jobs.push(new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; }));
+        img.src = `assets/${id}/${name}.png`;
+        ASSETS[id][name] = img;
+      }
     }
+    Promise.all(jobs).then(() => this.ready(), () => { this.scene = 'error'; });
     let last = performance.now(), acc = 0;
     const frame = now => {
       acc += Math.min(100, now - last); last = now;
@@ -59,6 +62,20 @@ const Game = {
   ready() {
     Stage.build(RS);
     this.scene = 'title';
+  },
+
+  drawFrame(ctx, id, name, x, y, height, flip = false, alt = false) {
+    const F = FRAMES[id][name], img = ASSETS[id][name];
+    const sc = height / FRAMES[id].guard.h, w = F.w * sc, h = F.h * sc;
+    ctx.save(); ctx.translate(x, y); if (flip) ctx.scale(-1, 1);
+    if (alt) ctx.filter = 'hue-rotate(150deg) saturate(1.3)';
+    ctx.drawImage(img, -F.ax * sc, -h, w, h);
+    if (flip && F.logo) {
+      const [lx, ly, lw, lh] = F.logo;
+      ctx.translate((lx + lw / 2 - F.ax) * sc, 0); ctx.scale(-1, 1);
+      ctx.drawImage(img, lx, ly, lw, lh, -lw * sc / 2, -h + ly * sc, lw * sc, lh * sc);
+    }
+    ctx.restore();
   },
 
   opponentOf(f) { return this.fighters && (this.fighters[0] === f ? this.fighters[1] : this.fighters[0]); },
@@ -93,7 +110,7 @@ const Game = {
         this.mode = this.menuIdx === 0 ? '1p' : '2p';
         this.sel = { idx: [0, 1], done: [false, this.mode === '1p' ? true : false], t: 0 };
         this.scene = 'select';
-        SFX.say('Choose your bank');
+        SFX.say('Choose your lender');
       } else if (this.menuIdx === 2) {
         this.cpuLevel = (this.cpuLevel + 1) % 3;
       } else this.scene = 'howto';
@@ -278,12 +295,26 @@ const Game = {
     if (m.special) setTimeout(() => SFX.play('coin'), 80);
     this.popup(cx, cy - 34, '+' + fmtShort(cash), '#ffd84a', m.special ? 30 : 22);
     if (A.combo >= 2) {
-      const words = ['', '', 'SYNERGY', 'LEVERAGE', 'DISRUPTION', 'MERGER MANIA', 'MONOPOLY'];
-      this.popup(A.side === 0 ? 150 : 810, 140, `${A.combo} HIT ${words[Math.min(A.combo, 6)]}!`, A.ch.color, 26, 70);
+      const words = ['', '', 'RATE LOCK', 'REFI WAVE', 'BIDDING WAR', 'HOUSING BOOM', 'MARKET LEADER'];
+      this.popup(A.side === 0 ? 170 : 790, 140, `${A.combo} HIT ${words[Math.min(A.combo, 6)]}!`, A.ch.color, 26, 70);
     }
+    if (D.hp > 0 && (m.special || m.knockdown || m.dmg >= 8 || A.combo >= 3)) this.headlines(A, D);
     if (A.state === 'special' && A.ch.special === 'torpedo') A.torpedoBounce();
     Stage.excite = Math.min(1, Stage.excite + (m.special ? 0.8 : 0.3));
     if (D.hp <= 0) this.onKO(A, D);
+  },
+
+  // newsy popups: good news over the attacker, bad news over the victim
+  headlines(A, D) {
+    if (this.anim - (this.lastHeadline || -999) < 50) return;
+    this.lastHeadline = this.anim;
+    const pick = a => a[Math.floor(Math.random() * a.length)];
+    // stagger them: good news high over the attacker, bad news lower over the victim
+    const dir = Math.sign(D.x - A.x) || 1;
+    const cx = x => clamp(x, 140, W - 140);
+    this.popup(cx(A.x - dir * 40), A.y - A.H - 70, pick(HEADLINES.good), '#7dff6b', 20, 75);
+    const bad = HEADLINES.bad[D.ch.id];
+    if (bad) this.popup(cx(D.x + dir * 40), D.y - D.H - 25, pick(bad), '#ff6a5a', 20, 75);
   },
 
   onKO(A, D) {
@@ -292,9 +323,15 @@ const Game = {
     this.roundWinner = A; this.roundReason = 'ko';
     const other = this.opponentOf(D);
     if (other.hp <= 0) this.roundWinner = null; // double KO
-    this.showBig('HOSTILE TAKEOVER!', 140, '#ff4a3d', `${D.ch.name} HAS BEEN ACQUIRED`);
+    if (this.roundWinner) {
+      this.showBig(`${A.ch.name} WINS QUARTER`, 140, A.ch.color, `${D.ch.name}: QUARTER LOST`);
+      SFX.say(`${A.ch.name.toLowerCase()} wins quarter!`, 0.5, 0.9);
+    } else {
+      this.showBig('QUARTER LOST', 140, '#ff4a3d', 'BOTH LENDERS WENT UNDER');
+      SFX.say('Quarter lost!', 0.5, 0.9);
+    }
+    this.popup(D.x, D.y - D.H - 20, 'QUARTER LOST', '#ff5a4a', 26, 120);
     SFX.play('ko');
-    SFX.say('Hostile takeover!', 0.5, 0.9);
     this.shake(14);
     Stage.excite = 1;
   },
@@ -303,7 +340,7 @@ const Game = {
     const [a, b] = this.fighters;
     this.phase = 'timeup'; this.t = 0; this.roundReason = 'time';
     this.roundWinner = a.hp > b.hp ? a : b.hp > a.hp ? b : null;
-    this.showBig('QUARTER CLOSED', 140, '#ffffff', this.roundWinner ? `${this.roundWinner.ch.name} BEATS EXPECTATIONS` : 'FLAT EARNINGS — NO WINNER');
+    this.showBig('QUARTER CLOSED', 140, '#ffffff', this.roundWinner ? `${this.roundWinner.ch.name} WINS QUARTER` : 'FLAT QUARTER — NO WINNER');
     SFX.play('bell');
     SFX.say('Quarter closed');
   },
@@ -312,8 +349,8 @@ const Game = {
     const w = this.roundWinner;
     const items = [];
     if (w) {
-      if (this.roundReason === 'ko') items.push(['ACQUISITION BONUS', 250_000_000]);
-      items.push(['TIME BONUS', Math.ceil(this.timer / 60) * 2_500_000]);
+      if (this.roundReason === 'ko') items.push(['CLOSING BONUS', 250_000_000]);
+      items.push(['EARLY CLOSE BONUS', Math.ceil(this.timer / 60) * 2_500_000]);
       if (w.hp >= 100) items.push(['PERFECT QUARTER', 500_000_000]);
       w.wins++;
     }
@@ -385,7 +422,7 @@ const Game = {
   popup(x, y, text, color, size = 22, life = 50) {
     this.particles.push({ type: 'text', x, y, vy: -1.1, text, color, size, life, max: life });
   },
-  flashText(text, f) { this.popup(f.x, f.y - f.ch.h * f.ch.s - 30, text, f.ch.color, 24, 60); },
+  flashText(text, f) { this.popup(f.x, f.y - f.H - 30, text, f.ch.color, 24, 60); },
   dust(x, y, n = 5) {
     for (let i = 0; i < n; i++) this.particles.push({ type: 'dust', x: x + (Math.random() - 0.5) * 40, y: y - 4,
       vx: (Math.random() - 0.5) * 3, vy: -Math.random() * 1.5, life: 24, max: 24, r: 6 + Math.random() * 8 });
@@ -444,7 +481,7 @@ const Game = {
     if (this.phase === 'tally') this.drawTally(ctx);
     if (this.paused) {
       ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H);
-      this.outlined(ctx, 'TRADING HALTED', W / 2, H / 2 - 10, 56, '#ffd84a');
+      this.outlined(ctx, 'RATES FROZEN', W / 2, H / 2 - 10, 56, '#ffd84a');
       this.outlined(ctx, 'ESC / P to resume  ·  Q to quit to title', W / 2, H / 2 + 36, 18, '#fff');
     }
   },
@@ -536,9 +573,9 @@ const Game = {
       ctx.fillStyle = f.ch.color; ctx.fillRect(px, py, 50, 50);
       ctx.save(); ctx.beginPath(); ctx.rect(px, py, 50, 50); ctx.clip();
       if (f.alt) ctx.filter = 'hue-rotate(150deg) saturate(1.3)';
-      const [sx, sy, sw, sh] = f.ch.portrait;
-      if (flip) { ctx.translate(px + 50, py); ctx.scale(-1, 1); ctx.drawImage(f.img, sx, sy, sw, sh, 0, 0, 50, 50 * sh / sw); }
-      else ctx.drawImage(f.img, sx, sy, sw, sh, px, py, 50, 50 * sh / sw);
+      const [pf, sx, sy, sw, sh] = f.ch.portrait, pimg = ASSETS[f.ch.id][pf];
+      if (flip) { ctx.translate(px + 50, py); ctx.scale(-1, 1); ctx.drawImage(pimg, sx, sy, sw, sh, 0, 0, 50, 50 * sh / sw); }
+      else ctx.drawImage(pimg, sx, sy, sw, sh, px, py, 50, 50 * sh / sw);
       ctx.restore();
       // name + wins
       this.outlined(ctx, f.ch.name, flip ? x + barW : x, y + barH + 16, 20, '#fff', flip ? 'right' : 'left');
@@ -561,7 +598,7 @@ const Game = {
     ctx.fillStyle = '#9aa'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'center'; ctx.fillText('FISCAL QTR', W / 2, y - 2);
     this.outlined(ctx, String(secs).padStart(2, '0'), W / 2, y + 20, 34, secs <= 10 ? '#ff5a4a' : '#ffd84a');
     ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '10px Arial'; ctx.textAlign = 'center';
-    ctx.fillText(`TOP EARNER ${fmtCash(this.topEarner)}`, W / 2, 12);
+    ctx.fillText(`TOP ORIGINATOR ${fmtCash(this.topEarner)}`, W / 2, 12);
   },
 
   drawBigText(ctx) {
@@ -588,10 +625,10 @@ const Game = {
     ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(W / 2 - 280, 150, 560, 210);
     ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 2; ctx.strokeRect(W / 2 - 280, 150, 560, 210);
     if (!tl.winner) {
-      this.outlined(ctx, 'NO DIVIDENDS PAID', W / 2, 250, 36, '#fff');
+      this.outlined(ctx, 'NO MORTGAGES FUNDED', W / 2, 250, 36, '#fff');
       return;
     }
-    this.outlined(ctx, `${tl.winner.ch.name} WINS THE QUARTER`, W / 2, 180, 30, tl.winner.ch.color);
+    this.outlined(ctx, `${tl.winner.ch.name} WINS QUARTER`, W / 2, 180, 30, tl.winner.ch.color);
     tl.items.forEach(([label, amt], i) => {
       if (i > tl.idx) return;
       const yy = 225 + i * 36;
@@ -600,7 +637,7 @@ const Game = {
       this.outlined(ctx, fmtCash(val), W / 2 + 250, yy, 24, '#ffd84a', 'right', '"Courier New", monospace');
     });
     if (tl.idx >= tl.items.length) {
-      this.outlined(ctx, `TOTAL EARNINGS ${fmtCash(tl.winner.cash)}`, W / 2, 340, 22, '#7dff6b');
+      this.outlined(ctx, `TOTAL FUNDED ${fmtCash(tl.winner.cash)}`, W / 2, 340, 22, '#7dff6b');
     }
   },
 
@@ -608,14 +645,8 @@ const Game = {
     Stage.draw(ctx, this);
     ctx.fillStyle = 'rgba(5,5,20,0.55)'; ctx.fillRect(0, 0, W, H);
     // mascots
-    const pose = (id, x, flip, bob) => {
-      const ch = CHARACTERS[id], img = ASSETS[id];
-      const h = 330, w = ch.w * h / ch.h;
-      ctx.save(); ctx.translate(x, 500 + bob); if (flip) ctx.scale(-1, 1);
-      ctx.drawImage(img, -w / 2, -h, w, h); ctx.restore();
-    };
-    pose('arbie', 150, false, Math.sin(this.anim * 0.05) * 3);
-    pose('green', 810, true, Math.sin(this.anim * 0.05 + 2) * 3);
+    this.drawFrame(ctx, 'arbie', 'guard', 130, 505 + Math.sin(this.anim * 0.05) * 3, 320);
+    this.drawFrame(ctx, 'green', 'guard', 840, 505 + Math.sin(this.anim * 0.05 + 2) * 3, 300, true);
     // title
     ctx.save();
     ctx.translate(W / 2, 120);
@@ -628,7 +659,7 @@ const Game = {
     ctx.strokeStyle = '#8a1010'; ctx.lineWidth = 7; ctx.strokeText('BANK FIGHTER', 0, 0);
     ctx.fillStyle = g; ctx.fillText('BANK FIGHTER', 0, 0);
     ctx.restore();
-    this.outlined(ctx, 'II: HOSTILE TAKEOVER EDITION', W / 2, 190, 26, '#ff5a4a');
+    this.outlined(ctx, 'II: MORTGAGE WARS EDITION', W / 2, 190, 26, '#ff5a4a');
     const items = ['1 PLAYER  vs  CPU', '2 PLAYERS  VERSUS', `CPU: ${['INTERN', 'MANAGER', 'CEO'][this.cpuLevel]}  ◀ ▶`, 'HOW TO PLAY'];
     items.forEach((t, i) => {
       const sel = i === this.menuIdx;
@@ -663,7 +694,7 @@ const Game = {
       'Specials also come out with ↓ ↘ → + punch.  Jump + punch/kick for air attacks.',
       'ARBIE — Bowler Boomerang: throws his hat, which flies back to his head.',
       'GREEN GUY — Convenience Torpedo: head-first rocket. Ducks under hats!',
-      'Combos earn multiplied cash. KO = $250M acquisition bonus. Esc = pause.',
+      'Combos earn multiplied cash. Winning a quarter by KO = $250M closing bonus. Esc = pause.',
       'Gamepads supported (pad 1 = P1, pad 2 = P2).',
     ];
     tips.forEach((t, i) => this.outlined(ctx, t, W / 2, 300 + i * 28, 16, '#ddd', 'center', 'Arial'));
@@ -673,19 +704,19 @@ const Game = {
   drawSelect(ctx) {
     Stage.draw(ctx, this);
     ctx.fillStyle = 'rgba(5,5,20,0.7)'; ctx.fillRect(0, 0, W, H);
-    this.outlined(ctx, 'SELECT YOUR BANK', W / 2, 46, 44, '#ffd84a');
+    this.outlined(ctx, 'SELECT YOUR LENDER', W / 2, 46, 44, '#ffd84a');
     const ids = Object.keys(CHARACTERS);
     const s = this.sel;
     ids.forEach((id, i) => {
-      const ch = CHARACTERS[id], img = ASSETS[id];
+      const ch = CHARACTERS[id];
       const x = 230 + i * 500, y = 90, w = 280, h = 360;
       const g = ctx.createLinearGradient(0, y, 0, y + h);
       g.addColorStop(0, ch.color); g.addColorStop(1, '#0a0a14');
       ctx.fillStyle = g; ctx.globalAlpha = 0.5; ctx.fillRect(x - w / 2, y, w, h); ctx.globalAlpha = 1;
-      const ih = 300, iw = ch.w * ih / ch.h;
       const bob = Math.sin(this.anim * 0.06 + i) * 3;
-      ctx.save(); ctx.translate(x, y + 330 + bob); if (i === 1) ctx.scale(-1, 1);
-      ctx.drawImage(img, -iw / 2, -ih, iw, ih); ctx.restore();
+      const chosen = s.done[0] && s.idx[0] === i || s.done[1] && s.idx[1] === i;
+      const fr = chosen ? ch.pose.win : 'guard';
+      this.drawFrame(ctx, id, fr, x - (i === 1 ? -30 : 30), y + 340 + bob, 290, i === 1);
       this.outlined(ctx, ch.name, x, y + h + 22, 32, '#fff');
       this.outlined(ctx, ch.bank, x, y + h + 50, 16, ch.color);
       this.outlined(ctx, `SPECIAL: ${ch.specialName}`, x, y + h + 72, 14, '#ddd', 'center', 'Arial');
@@ -709,13 +740,10 @@ const Game = {
     const r = this.result;
     Stage.draw(ctx, this);
     ctx.fillStyle = 'rgba(5,5,20,0.72)'; ctx.fillRect(0, 0, W, H);
-    const ch = r.w.ch, img = r.w.img;
-    const h = 380, w = ch.w * h / ch.h;
-    ctx.save(); ctx.translate(230, 510 - Math.abs(Math.sin(r.t * 0.08)) * 10);
-    if (r.w.alt) ctx.filter = 'hue-rotate(150deg) saturate(1.3)';
-    ctx.drawImage(img, -w / 2, -h, w, h); ctx.restore();
+    const ch = r.w.ch;
+    this.drawFrame(ctx, ch.id, ch.pose.win, 200, 500 - Math.abs(Math.sin(r.t * 0.08)) * 14, 340, false, r.w.alt);
     this.outlined(ctx, `${ch.name} WINS!`, 640, 80, 64, '#ffd84a');
-    this.outlined(ctx, `${r.l.ch.bank} HAS BEEN ACQUIRED`, 640, 130, 22, '#ff5a4a');
+    this.outlined(ctx, `${r.l.ch.name}: ${r.w.wins} QUARTER${r.w.wins === 1 ? '' : 'S'} LOST`, 640, 130, 22, '#ff5a4a');
     // speech bubble
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.roundRect(420, 165, 440, 80, 14); ctx.fill(); ctx.stroke();
@@ -728,9 +756,9 @@ const Game = {
       this.outlined(ctx, `${who} ${f.ch.name}`, 450, yy, 24, f === r.w ? '#7dff6b' : '#ccc', 'left');
       this.outlined(ctx, fmtCash(f.cash), 860, yy, 24, '#ffd84a', 'right', '"Courier New", monospace');
     };
-    this.outlined(ctx, 'ANNUAL EARNINGS REPORT', 640, 290, 22, '#8fd0ff');
+    this.outlined(ctx, 'FUNDED MORTGAGE VOLUME', 640, 290, 22, '#8fd0ff');
     row(a, 330); row(b, 368);
-    if (r.record) this.outlined(ctx, '★ NEW TOP EARNER! ★', 640, 420, 28, '#ff5af0');
+    if (r.record) this.outlined(ctx, '★ NEW TOP ORIGINATOR! ★', 640, 420, 28, '#ff5af0');
     if (r.t > 60 && Math.floor(this.anim / 30) % 2) this.outlined(ctx, 'PRESS ENTER', 640, 480, 20, '#fff');
   },
 

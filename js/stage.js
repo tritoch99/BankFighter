@@ -62,7 +62,7 @@ const Stage = {
       g.fillStyle = '#f33'; g.beginPath(); g.arc(x + w / 2, top - 30, 3, 0, Math.PI * 2); g.fill();
     };
     tower(70, 150, 360, '#1d3f7a', '#0e2147', 'ROYAL BANCSTER', '#6fb0ff');
-    tower(380, 110, 260, '#2a2a40', '#15152a', 'BIG FIVE TRUST', '#ffd36f');
+    tower(380, 110, 260, '#2a2a40', '#15152a', 'MORTGAGE CENTRE', '#ffd36f');
     tower(720, 160, 340, '#1f6b2c', '#0d3a15', 'GREENBACK BANK', '#7dff6b');
 
     // ticker building band
@@ -107,7 +107,7 @@ const Stage = {
         x: 10 + i * 37 + (rnd() * 14 - 7), h: 34 + rnd() * 10,
         ph: rnd() * 6, c: ['#1c1c28', '#262033', '#1d2a22', '#2b2424'][i % 4],
         tie: ['#c33', '#3a6', '#36c', '#cb3'][(i * 7) % 4],
-        sign: rnd() < 0.22 ? ['BUY!', 'SELL!', 'HODL', '$$$', 'FEES?!', 'APR!'][(i * 3) % 6] : null,
+        sign: rnd() < 0.22 ? ['REFI!', 'LOCK IT!', '5YR FIXED', 'SOLD!', '0 DOWN?', 'APR!'][(i * 3) % 6] : null,
       });
     }
   },
@@ -121,8 +121,8 @@ const Stage = {
       const ch = f => { const d = f.hp - 100; return d >= 0 ? '▲ 0.00%' : '▼ ' + (-d * 0.37).toFixed(2) + '%'; };
       const sym = f => f.ch.id === 'arbie' ? 'RBNK' : 'GRNB';
       this.tickerText = `${sym(a)} ${px(a)} ${ch(a)}     ${sym(b)} ${px(b)} ${ch(b)}     ` +
-        `LOONIE 0.73 ▼     MAPLE INDEX 4,210 ▲     OVERDRAFT FEES ▲▲▲     ` +
-        `MARKET VOLATILITY: ${game.volatility()}     `;
+        `5YR FIXED 4.79% ▲     PRIME 4.95% ▼     VARIABLE 5.10% ▲     HELOC 6.20% ▲     ` +
+        `HOUSING STARTS 241K ▲     RENEWALS DUE ▲▲▲     MARKET VOLATILITY: ${game.volatility()}     `;
     }
   },
 
