@@ -125,11 +125,15 @@ const Game = {
       const m = Input.menu(this.mode === '1p' ? 'any' : p === 0 ? 'p1' : 'p2');
       if (p === 0 && m.back && !s.done[0]) { this.scene = 'title'; return; }
       if (s.done[p]) { if (m.back) { s.done[p] = false; SFX.play('select'); } continue; }
-      if (m.left || m.right) { s.idx[p] = (s.idx[p] + 1) % ids.length; SFX.play('select'); }
-      if (m.ok) { s.done[p] = true; SFX.play('confirm'); SFX.say(CHARACTERS[ids[s.idx[p]]].name.toLowerCase()); }
-    }
-    if (this.mode === '1p' && s.done[0]) {
-      s.idx[1] = (s.idx[0] + 1) % ids.length; // CPU takes the rival
+      if (m.left) { s.idx[p] = (s.idx[p] + ids.length - 1) % ids.length; SFX.play('select'); }
+      if (m.right) { s.idx[p] = (s.idx[p] + 1) % ids.length; SFX.play('select'); }
+      if (m.ok) {
+        s.done[p] = true; SFX.play('confirm'); SFX.say(CHARACTERS[ids[s.idx[p]]].name.toLowerCase());
+        if (this.mode === '1p') {   // CPU picks a random rival
+          const others = ids.map((_, i) => i).filter(i => i !== s.idx[0]);
+          s.idx[1] = others[Math.floor(Math.random() * others.length)];
+        }
+      }
     }
     if (s.done[0] && s.done[1]) {
       s.go = (s.go || 0) + 1;
@@ -272,7 +276,7 @@ const Game = {
       SFX.play('block');
       D.hitstop = 5; if (!proj) A.hitstop = 5;
       this.popup(cx, cy - 30, 'DECLINED', '#8fc7ff', 18);
-      if (A.state === 'special' && A.ch.special === 'torpedo') { A.torpedoBounce(); A.sf = 40; A.vx = -6 * A.facing; }
+      if (A.state === 'special' && A.ch.dash) { A.dashBounce(); A.vx = -6 * A.facing; }
       else if (atWall && !proj) A.vx = -dir * m.push * 0.6;
       if (D.hp <= 0) { D.knockdown(dir, true); this.onKO(A, D); }
       return;
@@ -299,7 +303,7 @@ const Game = {
       this.popup(A.side === 0 ? 170 : 790, 140, `${A.combo} HIT ${words[Math.min(A.combo, 6)]}!`, A.ch.color, 26, 70);
     }
     if (D.hp > 0 && (m.special || m.knockdown || m.dmg >= 8 || A.combo >= 3)) this.headlines(A, D);
-    if (A.state === 'special' && A.ch.special === 'torpedo') A.torpedoBounce();
+    if (A.state === 'special' && A.ch.dash) A.dashBounce();
     Stage.excite = Math.min(1, Stage.excite + (m.special ? 0.8 : 0.3));
     if (D.hp <= 0) this.onKO(A, D);
   },
@@ -430,7 +434,7 @@ const Game = {
   trail(f) {
     for (let i = 0; i < 2; i++) this.particles.push({ type: 'line', x: f.x - f.facing * (40 + Math.random() * 80),
       y: f.y - 20 - Math.random() * 90, vx: -f.facing * 6, vy: 0, life: 12, max: 12, len: 30 + Math.random() * 40,
-      color: f.alt ? '#d68cff' : '#9dff7a' });
+      color: f.alt ? '#d68cff' : f.ch.trailColor });
   },
   updateParticles() {
     for (const p of this.particles) {
@@ -645,8 +649,9 @@ const Game = {
     Stage.draw(ctx, this);
     ctx.fillStyle = 'rgba(5,5,20,0.55)'; ctx.fillRect(0, 0, W, H);
     // mascots
-    this.drawFrame(ctx, 'arbie', 'guard', 130, 505 + Math.sin(this.anim * 0.05) * 3, 320);
-    this.drawFrame(ctx, 'green', 'guard', 840, 505 + Math.sin(this.anim * 0.05 + 2) * 3, 300, true);
+    this.drawFrame(ctx, 'arbie', 'guard', 120, 505 + Math.sin(this.anim * 0.05) * 3, 320);
+    this.drawFrame(ctx, 'penguin', 'guard', 735, 512 + Math.sin(this.anim * 0.05 + 4) * 3, 230, true);
+    this.drawFrame(ctx, 'green', 'guard', 865, 505 + Math.sin(this.anim * 0.05 + 2) * 3, 300, true);
     // title
     ctx.save();
     ctx.translate(W / 2, 120);
@@ -694,6 +699,7 @@ const Game = {
       'Specials also come out with ↓ ↘ → + punch.  Jump + punch/kick for air attacks.',
       'ARBIE — Bowler Boomerang: throws his hat, which flies back to his head.',
       'GREEN GUY — Convenience Torpedo: head-first rocket. Ducks under hats!',
+      'CIBC PENGUIN — Frozen Rate Slide: low belly slide. Block it crouching!',
       'Combos earn multiplied cash. Winning a quarter by KO = $250M closing bonus. Esc = pause.',
       'Gamepads supported (pad 1 = P1, pad 2 = P2).',
     ];
@@ -709,17 +715,18 @@ const Game = {
     const s = this.sel;
     ids.forEach((id, i) => {
       const ch = CHARACTERS[id];
-      const x = 230 + i * 500, y = 90, w = 280, h = 360;
+      const n = ids.length, x = W / 2 + (i - (n - 1) / 2) * 300, y = 80, w = 270, h = 330;
       const g = ctx.createLinearGradient(0, y, 0, y + h);
       g.addColorStop(0, ch.color); g.addColorStop(1, '#0a0a14');
       ctx.fillStyle = g; ctx.globalAlpha = 0.5; ctx.fillRect(x - w / 2, y, w, h); ctx.globalAlpha = 1;
       const bob = Math.sin(this.anim * 0.06 + i) * 3;
       const chosen = s.done[0] && s.idx[0] === i || s.done[1] && s.idx[1] === i;
       const fr = chosen ? ch.pose.win : 'guard';
-      this.drawFrame(ctx, id, fr, x - (i === 1 ? -30 : 30), y + 340 + bob, 290, i === 1);
-      this.outlined(ctx, ch.name, x, y + h + 22, 32, '#fff');
-      this.outlined(ctx, ch.bank, x, y + h + 50, 16, ch.color);
-      this.outlined(ctx, `SPECIAL: ${ch.specialName}`, x, y + h + 72, 14, '#ddd', 'center', 'Arial');
+      const flip = i > (n - 1) / 2;
+      this.drawFrame(ctx, id, fr, x + (flip ? 20 : -20), y + 312 + bob, 260, flip);
+      this.outlined(ctx, ch.name, x, y + h + 22, 28, '#fff');
+      this.outlined(ctx, ch.bank, x, y + h + 48, 16, ch.color);
+      this.outlined(ctx, `SPECIAL: ${ch.specialName}`, x, y + h + 70, 13, '#ddd', 'center', 'Arial');
       for (const p of [0, 1]) {
         if (s.idx[p] !== i) continue;
         if (this.mode === '1p' && p === 1 && !s.done[0]) continue;
@@ -731,7 +738,6 @@ const Game = {
         this.outlined(ctx, label + (s.done[p] ? ' ✓' : ''), p === 0 ? x - w / 2 + 30 : x + w / 2 - 34, y + 22 + inset, 22, col);
       }
     });
-    this.outlined(ctx, 'VS', W / 2, 270, 70, '#ff5a4a');
     const hint = this.mode === '1p' ? 'A/D or ←/→ to choose · F or ENTER to confirm' : 'P1: A/D + F    ·    P2: ←/→ + J (or Num1)';
     this.outlined(ctx, hint, W / 2, 525, 15, '#bbb', 'center', 'Arial');
   },

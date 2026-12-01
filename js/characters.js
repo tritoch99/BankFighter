@@ -15,7 +15,10 @@ const CHARACTERS = {
     portrait: ['guard', 38, 0, 62, 62],
     // which frame each state shows (every move has its own drawn frame)
     pose: { idle: 'guard', walk: 'walk', crouch: 'crouch', jump: 'jump', block: 'block', crouchBlock: 'cblock',
-            hit: 'guard', down: 'guard', win: 'jump', windup: 'hatgrab', throw: 'throw' },
+            hit: 'hit', fall: 'fall', down: 'down', win: 'jump', windup: 'hatgrab', throw: 'throw' },
+    // hit/fall/down come from a smaller-scale image, so they're scaled up to match
+    frameScale: { hit: 1.25, fall: 1.25, down: 1.25 },
+    ticker: 'RBNK', trailColor: '#8fb4ff',
     moves: { punch: 'punch', cpunch: 'cpunch', kick: 'kick', sweep: 'sweep', jpunch: 'jpunch', jkick: 'jkick' },
     special: 'hat', specialName: 'BOWLER BOOMERANG',
     quotes: [
@@ -32,20 +35,54 @@ const CHARACTERS = {
     bank: 'GREENBACK MORTGAGE',
     s: 1.15,
     hasHat: false,
-    frameScale: { torpedo: 0.85, launch: 0.95 },
+    frameScale: { torpedo: 0.85, launch: 0.95, hit: 1.4, fall: 1.4, down: 1.4 },
+    ticker: 'GRNB', trailColor: '#9dff7a',
     hurtW: 106, push: 48,
     walkF: 3.0, walkB: 2.5,
     color: '#5fd13a',
     portrait: ['guard', 22, 0, 120, 120],
     pose: { idle: 'guard', walk: 'walk', crouch: 'crouch', jump: 'jump', block: 'block', crouchBlock: 'cblock',
-            hit: 'guard', down: 'guard', win: 'jump', launch: 'launch', torpedo: 'torpedo' },
+            hit: 'hit', fall: 'fall', down: 'down', win: 'jump' },
     moves: { punch: 'punch', cpunch: 'cpunch', kick: 'kick', sweep: 'sweep', jpunch: 'jpunch', jkick: 'jkick' },
     special: 'torpedo', specialName: 'CONVENIENCE TORPEDO',
+    // head-first rocket: coil, launch, fly, then tumble back to his feet
+    dash: { su: 12, act: 28, rec: 24, speed: 11.5, hurtW: 280, hurtH: 110, sfx: 'torpedo', bob: true,
+            startup: [{ until: 12, frame: 'crouch' }],
+            active: [{ until: 18, frame: 'launch' }, { until: 99, frame: 'torpedo' }],
+            recovery: 'tumble' },
     quotes: [
       'Open early, open late, pre-approved to WIN.',
       'That was... CONVENIENT.',
       'Green means GO. Your rate means GONE.',
       'No line-ups, no closing costs, no mercy.',
+    ],
+  },
+  penguin: {
+    id: 'penguin',
+    name: 'CIBC PENGUIN',
+    title: 'The Cool-Headed Closer',
+    bank: 'ICEBERG MORTGAGE',
+    s: 1.12,
+    hasHat: false,
+    hurtW: 88, push: 42,
+    walkF: 2.9, walkB: 2.4,
+    color: '#e8443c',
+    ticker: 'PNGN', trailColor: '#bfeaff',
+    portrait: ['guard', 40, 0, 80, 80],
+    pose: { idle: 'guard', walk: 'walk', crouch: 'crouch', jump: 'jump', block: 'block', crouchBlock: 'cblock',
+            hit: 'guard', fall: 'down', down: 'down', win: 'squawk' },
+    moves: { punch: 'punch', cpunch: 'cpunch', kick: 'kick', sweep: 'sweep', jpunch: 'jpunch', jkick: 'jkick' },
+    special: 'slide', specialName: 'FROZEN RATE SLIDE',
+    // squawk, then a low belly slide along the ice: must be blocked crouching
+    dash: { su: 10, act: 30, rec: 18, speed: 10.5, hurtW: 250, hurtH: 72, startSfx: 'squawk', sfx: 'slide', dust: true,
+            startup: [{ until: 10, frame: 'squawk' }],
+            active: [{ until: 99, frame: 'slide' }],
+            recovery: 'crouch' },
+    quotes: [
+      'Your rate just got put on ice.',
+      'Cool, calm, and pre-approved.',
+      'I slid right into first place.',
+      'Sorry, your application left me cold.',
     ],
   },
 };
@@ -61,6 +98,7 @@ const MOVES = {
   jkick:  { name: 'jkick',  su: 5, act: 14, rec: 6,  dmg: 9, hs: 19, bs: 12, push: 6, level: 'high', air: true, cash: 21_000_000 },
   hat:    { name: 'hat',    dmg: 10, hs: 20, bs: 14, push: 6, level: 'mid', chip: 1.5, special: true, cash: 42_000_000 },
   torpedo:{ name: 'torpedo',dmg: 15, hs: 0,  bs: 18, push: 8, level: 'mid', chip: 2,   special: true, knockdown: true, cash: 65_000_000 },
+  slide:  { name: 'slide',  dmg: 13, hs: 0,  bs: 16, push: 8, level: 'low', chip: 2,   special: true, knockdown: true, cash: 55_000_000 },
 };
 
 // On-hit headlines: good news for the attacker, bad news for whoever got hit.
@@ -69,5 +107,6 @@ const HEADLINES = {
   bad: {
     green: ['CREATED MORTGAGE PRIME'],
     arbie: ['RATE HIKE!', 'MISSED RENEWAL', 'LOW APPRAISAL'],
+    penguin: ['RATES FROZEN!', 'COLD CALL FLOPPED', 'SKATING ON THIN ICE'],
   },
 };

@@ -23,14 +23,15 @@ class CPU {
       Math.sign(me.x - p.x) === Math.sign(p.vx) && Math.abs(me.x - p.x) < 280);
     if ((oppAtk || proj) && me.canBlock()) {
       if (this.blockRoll === null) this.blockRoll = Math.random();
-      // Green Guy can torpedo under a hat
-      if (proj && me.ch.special === 'torpedo' && this.blockRoll < 0.35 && Math.abs(me.x - proj.x) < 240) {
+      // dash specials (torpedo, belly slide) pass under a thrown hat
+      if (proj && me.ch.dash && this.blockRoll < 0.35 && Math.abs(me.x - proj.x) < 240) {
         inp.special = true; this.blockRoll = 1; return inp;
       }
       if (proj && this.blockRoll > 0.85) { inp.up = true; inp[fwd] = true; return inp; }
       if (this.blockRoll < this.block) {
         inp[back] = true;
-        inp.down = !!(opp.move && opp.move.level === 'low') || (opp.state === 'attack' && opp.move && opp.move.crouch);
+        const lowSpecial = opp.state === 'special' && MOVES[opp.ch.special].level === 'low';
+        inp.down = !!(opp.move && opp.move.level === 'low') || (opp.state === 'attack' && opp.move && opp.move.crouch) || lowSpecial;
         return inp;
       }
     } else if (!oppAtk && !proj) this.blockRoll = null;
@@ -66,7 +67,7 @@ class CPU {
     let plan;
     if (dist > 330) {
       if (me.ch.special === 'hat' && !me.hatOut && r < 0.3 * A) plan = { type: 'press', btn: 'special', len: 30 };
-      else if (me.ch.special === 'torpedo' && r < 0.08 * A) plan = { type: 'press', btn: 'special', len: 50 };
+      else if (me.ch.dash && r < 0.08 * A) plan = { type: 'press', btn: 'special', len: 50 };
       else if (r < 0.65) plan = { type: 'walk', dir: 'fwd', len: rnd(20, 45) };
       else if (r < 0.78) plan = { type: 'jump', dir: 'fwd', len: 45 };
       else plan = { type: 'wait', len: rnd(10, 25) };

@@ -16,7 +16,21 @@ SHEETS = {
     'green': ['guard', 'walk', 'block', 'crouch', 'cblock', 'jump',
               'launch', 'torpedo', 'punch', 'cpunch', 'jpunch',
               'kick', 'sweep', 'jkick'],
+    'penguin': ['guard', 'walk', 'block', 'crouch', 'cblock', 'jump',
+                'slide', 'squawk', 'punch', 'cpunch', 'jpunch',
+                'kick', 'sweep', 'jkick', 'down'],
 }
+
+# Hit / knockdown poses come from a labelled screenshot, so they're cropped by hand:
+# (character, frame, box x0, y0, x1, y1) in mascots/sheets/knockdowns.png
+KNOCKDOWNS = [
+    ('arbie', 'hit', 28, 18, 120, 157),
+    ('arbie', 'fall', 148, 12, 332, 126),
+    ('arbie', 'down', 330, 84, 521, 161),
+    ('green', 'hit', 36, 212, 133, 352),
+    ('green', 'fall', 160, 210, 336, 326),
+    ('green', 'down', 338, 272, 519, 350),
+]
 
 
 def extract(ch, names):
@@ -77,8 +91,30 @@ def extract(ch, names):
         print(ch, name, img.size)
 
 
+def extract_knockdowns():
+    sheet = np.asarray(Image.open('mascots/sheets/knockdowns.png').convert('RGB')).astype(np.float32)
+    for ch, name, x0, y0, x1, y1 in KNOCKDOWNS:
+        rgb = sheet[y0:y1, x0:x1]
+        border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+        bg = np.median(border, axis=0)
+        d = np.sqrt(((rgb - bg) ** 2).sum(-1))
+        alpha = np.clip((d - 30) / 34, 0, 1)
+        fg = ndi.binary_opening(alpha > 0.5, iterations=1)
+        lab, n = ndi.label(ndi.binary_dilation(fg, iterations=2))
+        sizes = ndi.sum(fg, lab, range(1, n + 1))
+        keep = np.isin(lab, [k + 1 for k in range(n) if sizes[k] > 25])
+        a3 = np.maximum(alpha, 1e-3)[..., None]
+        col = np.clip((rgb - (1 - a3) * bg) / a3, 0, 255)
+        a = (alpha * keep * 255).astype(np.uint8); a[a < 20] = 0
+        img = Image.fromarray(np.dstack([col.astype(np.uint8), a]), 'RGBA')
+        img = img.crop(img.getbbox())
+        img.save(f'assets/{ch}/{name}.png')
+        print(ch, name, img.size)
+
+
 if __name__ == '__main__':
     for ch, names in SHEETS.items():
         for f in os.listdir(f'assets/{ch}') if os.path.isdir(f'assets/{ch}') else []:
             os.remove(f'assets/{ch}/{f}')
         extract(ch, names)
+    extract_knockdowns()

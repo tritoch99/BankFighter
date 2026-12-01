@@ -176,7 +176,7 @@ class Fighter {
   moveActive() {
     if (this.hitDone) return false;
     if (this.state === 'attack') return this.mf >= this.move.su && this.mf < this.move.su + this.move.act;
-    if (this.state === 'special' && this.ch.special === 'torpedo') return this.sf >= 12 && this.sf < 12 + 28;
+    if (this.state === 'special' && this.ch.dash) return this.dashActive();
     return false;
   }
 
@@ -202,22 +202,28 @@ class Fighter {
         SFX.play('hatThrow');
       }
       if (this.sf >= 14 + 18) this.state = 'idle';
-    } else {
-      // torpedo: 12f coil, 28f flight, 24f tumble recovery
-      if (this.sf === 12) { SFX.play('torpedo'); }
-      if (this.sf >= 12 && this.sf < 40) {
-        this.vx = (this.hitDone ? -3 : 11.5) * this.facing;
+    } else if (this.ch.dash) {
+      // dash specials (torpedo, belly slide): startup, travelling attack, recovery
+      const d = this.ch.dash, end = d.su + d.act;
+      if (this.sf === 1 && d.startSfx) SFX.play(d.startSfx);
+      if (this.sf === d.su) SFX.play(d.sfx);
+      if (this.sf >= d.su && this.sf < end) {
+        this.vx = (this.hitDone ? -3 : d.speed) * this.facing;
         if (this.anim % 2 === 0) this.game.trail(this);
-      } else if (this.sf >= 40) {
+        if (d.dust && this.anim % 4 === 0) this.game.dust(this.x - this.facing * 60, GROUND, 2);
+      } else if (this.sf >= end) {
         this.vx *= 0.85;
       }
-      if (this.sf >= 64) { this.state = 'idle'; this.vx = 0; }
+      if (this.sf >= end + d.rec) { this.state = 'idle'; this.vx = 0; }
     }
   }
 
-  torpedoBounce() {
-    // after connecting, skip straight to recovery
-    if (this.sf < 40) this.sf = 40;
+  dashActive() { const d = this.ch.dash; return this.sf >= d.su && this.sf < d.su + d.act; }
+
+  dashBounce() {
+    // after connecting (or being blocked), skip straight to recovery
+    const d = this.ch.dash;
+    if (this.sf < d.su + d.act) this.sf = d.su + d.act;
     this.vx = -4 * this.facing;
   }
 
@@ -289,8 +295,9 @@ class Fighter {
   hurtbox() {
     if (this.invuln > 0 || this.state === 'ko') return null;
     const H = this.H, W = this.ch.hurtW;
-    if (this.state === 'special' && this.ch.special === 'torpedo' && this.sf >= 12 && this.sf < 40) {
-      return { x: this.x - 140, y: this.y - 110, w: 280, h: 110 };
+    if (this.state === 'special' && this.ch.dash && this.dashActive()) {
+      const d = this.ch.dash;
+      return { x: this.x - d.hurtW / 2, y: this.y - d.hurtH, w: d.hurtW, h: d.hurtH };
     }
     let h = H;
     if (this.crouching) h *= 0.68;
@@ -304,7 +311,7 @@ class Fighter {
     const p = this.pose;
     const [tx, ty] = this.frameTip(p.frame);
     const pts = this.state === 'special'
-      ? [[tx - 20, ty, 32], [tx - 90, ty, 38]]                                   // torpedo nose + body
+      ? [[tx - 20, ty, 32], [tx - 90, ty, 38]]                                   // dash: nose + body
       : [[tx - 6, ty, 22], [lerp(tx, 0, 0.35), lerp(ty, -this.H * 0.55, 0.35), 18]];
     return pts.map(([lx, ly, r]) => {
       const [px, py] = this.posed(lx, ly);
@@ -322,7 +329,6 @@ class Fighter {
       if (this.mf < m.su + m.act) return 1;
       return Math.max(0, 1 - (this.mf - m.su - m.act) / m.rec);
     };
-    const lie = () => H / 2 - this.fmeta(P.down).w * this.fscale(P.down) * 0.3;
     switch (this.state) {
       case 'idle': case 'intro':
         p.dy = Math.sin(a * 0.08) * 1.5;
@@ -353,23 +359,26 @@ class Fighter {
           if (this.sf < 14) p.frame = P.windup;
           else if (this.sf < 14 + 12) p.frame = P.throw;
           else p.frame = P.idle;
-        } else {
-          const sf = this.sf;
-          if (sf < 12) p.frame = P.crouch;
-          else if (sf < 18) p.frame = P.launch;
-          else if (sf < 40) { p.frame = P.torpedo; p.dy = -8 + Math.sin(sf * 0.8) * 2; }
-          else {
-            const k = clamp((sf - 40) / 24, 0, 1);
+        } else if (ch.dash) {
+          const d = ch.dash, sf = this.sf, end = d.su + d.act;
+          const pick = list => (list.find(e => sf < e.until) || list[list.length - 1]).frame;
+          if (sf < d.su) p.frame = pick(d.startup);
+          else if (sf < end) { p.frame = pick(d.active); if (d.bob) p.dy = -8 + Math.sin(sf * 0.8) * 2; }
+          else if (d.recovery === 'tumble') {
+            const k = clamp((sf - end) / d.rec, 0, 1);
             p.frame = P.jump; p.pc = H * 0.5;
             p.tilt = k < 0.95 ? Math.PI * 2 * k : 0;
             p.dy = -Math.sin(k * Math.PI) * 40;
-          }
+          } else p.frame = d.recovery;
         }
         break;
       case 'hitstun': {
         const k = this.stun / this.stunMax;
-        p.frame = P.hit; p.tilt = -0.28 * k; p.pc = 0;
-        if (!this.grounded) { p.tilt = -0.6; p.pc = H * 0.5; }
+        if (!this.grounded) { p.frame = P.fall; break; }
+        // characters with a drawn hit pose use it; otherwise tilt the guard pose back
+        const drawn = P.hit !== P.idle && !(ch.hasHat && this.hatOut);
+        if (drawn) { p.frame = P.hit; p.tilt = -0.06 * k; }
+        else { p.frame = P.idle; p.tilt = -0.28 * k; }
         break;
       }
       case 'blockstun':
@@ -377,15 +386,14 @@ class Fighter {
         p.tilt = -0.05;
         break;
       case 'knockdown': case 'ko': {
-        p.frame = P.down; p.pc = H * 0.5;
         if (this.kd === 'fall') {
-          const k = clamp(this.t / 16, 0, 1);
-          p.tilt = -k * Math.PI / 2; p.dy = k * lie();
+          p.frame = P.fall;
+          if (P.fall === P.down) p.tilt = -0.3 * clamp(this.t / 12, 0, 1);   // no airborne pose: tip the lying one
         } else if (this.kd === 'lie') {
-          p.tilt = -Math.PI / 2; p.dy = lie() - (this.t < 6 ? Math.sin(this.t / 6 * Math.PI) * 10 : 0);
+          p.frame = P.down;
+          p.dy = this.t < 6 ? -Math.sin(this.t / 6 * Math.PI) * 10 : 0;
         } else {
-          const k = clamp(this.t / 20, 0, 1);
-          p.tilt = -Math.PI / 2 * (1 - k); p.dy = (1 - k) * lie();
+          p.frame = P.crouch;                                                  // getting back up
         }
         break;
       }

@@ -2,6 +2,9 @@
 
 A browser fighting-game parody: competing bank mascots fight over **marketshare**.
 
+Fighters: **Arbie** (Bowler Boomerang hat throw), **Green Guy** (Convenience Torpedo),
+and **CIBC Penguin** (Frozen Rate Slide, a low belly slide that must be blocked crouching).
+
 ## Run
 
 Serve the folder over HTTP (browsers block some canvas features on `file://`):
@@ -28,8 +31,9 @@ Then open http://localhost:8765
 
 ## Layout
 
-- `mascots/sheets/`: the pixel-art sprite sheets the frames are cut from (`old/` holds the previous set)
-- `assets/arbie/`, `assets/green/`: individual sprite frames (generated, don't hand-edit)
+- `mascots/sheets/`: the pixel-art sprite sheets the frames are cut from (`old/` holds the previous set).
+  `knockdowns.png` holds Arbie's and Green Guy's hit / falling / lying poses
+- `assets/<character>/`: individual sprite frames (generated, don't hand-edit)
 - `js/frames.js`: generated frame metadata (size, anchor, fist/foot tips)
 - `js/characters.js`: which frame each move and state uses, move data, hit headlines
 - `tools/extract.py`, `tools/post.py`: regenerate the frames from the sheets (see below)
@@ -53,3 +57,12 @@ order (the frame list is at the top of the script, so keep the sheet layout the 
 `post.py` builds Arbie's hat/no-hat variants, removes the dust from Green Guy's launch
 frame, finds his logo in each frame, and writes `js/frames.js`.
 Needs Python 3 with Pillow, NumPy and SciPy.
+
+## Adding a fighter
+
+1. Draw a sheet like `mascots/sheets/penguin_sheet.webp` (poses facing right, flat background,
+   same scale throughout) and add its frame list to `SHEETS` in `tools/extract.py`.
+2. Rebuild the frames (above), then add an entry to `CHARACTERS` in `js/characters.js`:
+   which frame each state uses (`pose`), the attack frames (`moves`), and the special.
+   A travelling special like the torpedo or belly slide is just a `dash` config.
+3. Optionally add bad-news headlines for them in `HEADLINES`.

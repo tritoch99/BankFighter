@@ -70,6 +70,12 @@ const SFX = {
       case 'torpedo':
         this.tone(140, 0.45, 'sawtooth', 0.12, 700);
         this.noise(0.45, 400, 0.2, 'bandpass', 3000, 1.2); break;
+      case 'squawk':
+        this.tone(900, 0.08, 'sawtooth', 0.12, 1400);
+        this.tone(1300, 0.18, 'sawtooth', 0.1, 700, 0.08); break;
+      case 'slide':
+        this.noise(0.5, 2500, 0.18, 'highpass', 6000, 0.7);
+        this.tone(320, 0.45, 'triangle', 0.08, 180); break;
       case 'special':
         this.noise(0.3, 1200, 0.7, 'bandpass', 200, 0.8);
         this.tone(90, 0.3, 'sawtooth', 0.3, 35); break;

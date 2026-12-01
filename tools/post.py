@@ -72,6 +72,12 @@ def is_skin(a):
     return (rgb[..., 0] > 150) & (rgb[..., 0] - rgb[..., 2] > 35)
 
 
+P = 'assets/penguin/'
+
+# knocked-down poses must fall backwards: head on the LEFT for a right-facing fighter
+for path in [A + 'down.png', G + 'fall.png', G + 'down.png', P + 'down.png']:
+    Image.open(path).transpose(Image.FLIP_LEFT_RIGHT).save(path)
+
 # ------------------------------------------------------------------ Arbie
 guard = load(A + 'guard.png')
 gy0, gbot, gx0, gx1 = find_hat(guard)
@@ -96,6 +102,9 @@ save(paste(throw, hat, cx - hat.shape[1] / 2 + 1, ty0 + 9 - hat.shape[0]), A + '
 for name in ['guard', 'walk', 'block', 'crouch', 'cblock', 'jump', 'punch', 'cpunch', 'jpunch', 'kick', 'sweep', 'jkick']:
     a = load(A + name + '.png')
     y0, bot, x0, x1 = find_hat(a)
+    k = (x1 - x0) / (gx1 - gx0)          # this frame's scale relative to the main sheet
+    capk = np.asarray(Image.fromarray(cap, 'RGBA').resize(
+        (max(1, round(cap.shape[1] * k)), max(1, round(cap.shape[0] * k))), Image.LANCZOS)).copy()
     b = a.copy()
     region = np.zeros(a.shape[:2], bool)
     region[max(0, y0 - 2):bot + 1, max(0, x0 - 2):x1 + 3] = True
@@ -109,7 +118,32 @@ for name in ['guard', 'walk', 'block', 'crouch', 'cblock', 'jump', 'punch', 'cpu
     neutral_dark = (rgb.mean(-1) < 150) & ((rgb[..., 0] - rgb[..., 2]) < 8)
     b[tips & neutral_dark & ~is_skin(a)] = 0
     hx = (x0 + x1) / 2
-    b = paste(b, cap, hx - cap.shape[1] / 2, bot + 6 - cap.shape[0])
+    b = paste(b, capk, hx - capk.shape[1] / 2, bot + round(6 * k) - capk.shape[0])
+    save(b, A + name + '_nohat.png')
+
+# (the hit frame has no hatless variant: the bowed, tilted hat is too small to remove
+# cleanly, so the game falls back to the hatless guard frame while the hat is out)
+
+# falling / lying frames: the hat is already off his head, so just drop the loose hat
+for name in ['fall', 'down']:
+    a = load(A + name + '.png')
+    lab, n = ndi.label(ndi.binary_dilation(a[..., 3] > 40, iterations=1))
+    sizes = ndi.sum(a[..., 3] > 40, lab, range(1, n + 1))
+    body = int(np.argmax(sizes)) + 1
+    hp = hat_px(a)
+    b = a.copy()
+    for k in range(1, n + 1):
+        blob = lab == k
+        if k != body and hp[blob].mean() > 0.35:
+            b[blob] = 0
+    if name == 'down':  # this hat rests against his head (below-left after the flip)
+        h, w = a.shape[:2]
+        corner = np.zeros((h, w), bool); corner[int(h * 0.5):, : int(w * 0.32)] = True
+        blob = ndi.binary_closing(hp & corner, iterations=2)
+        lab2, n2 = ndi.label(blob)
+        if n2:
+            blob = lab2 == max(range(1, n2 + 1), key=lambda k: (lab2 == k).sum())
+            b[ndi.binary_dilation(blob, iterations=2) & ~is_skin(a)] = 0
     save(b, A + name + '_nohat.png')
 
 # ------------------------------------------------------------------ Green Guy
@@ -126,6 +160,19 @@ for k, sz in enumerate(sizes):
     if sz < 60:
         launch[lab == k + 1] = 0
 im = Image.fromarray(launch, 'RGBA'); im.crop(im.getbbox()).save(G + 'launch.png')
+
+# ------------------------------------------------------------------ Penguin
+slide = load(P + 'slide.png')
+lum, sat = lum_sat(slide)
+w = slide.shape[1]
+dust = (sat < 32) & (lum > 105) & (np.arange(w)[None, :] < w * 0.4)
+slide[dust] = 0
+lab, n = ndi.label(slide[..., 3] > 40)
+sizes = ndi.sum(slide[..., 3] > 40, lab, range(1, n + 1))
+for k, sz in enumerate(sizes):
+    if sz < 40:
+        slide[lab == k + 1] = 0
+im = Image.fromarray(slide, 'RGBA'); im.crop(im.getbbox()).save(P + 'slide.png')
 
 LOGO_REF = ('guard', [72, 86, 33, 28])
 
@@ -159,7 +206,7 @@ def match_logo(a):
 # ------------------------------------------------------------------ metadata
 AIR = {'jump', 'jpunch', 'jkick', 'torpedo', 'launch'}
 meta = {}
-for ch, d in [('arbie', A), ('green', G)]:
+for ch, d in [('arbie', A), ('green', G), ('penguin', P)]:
     meta[ch] = {}
     for p in sorted(glob.glob(d + '*.png')):
         n = os.path.basename(p)[:-4]

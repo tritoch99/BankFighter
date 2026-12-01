@@ -119,7 +119,7 @@ const Stage = {
       const [a, b] = game.fighters;
       const px = f => (40 + f.hp * 0.9).toFixed(2);
       const ch = f => { const d = f.hp - 100; return d >= 0 ? '▲ 0.00%' : '▼ ' + (-d * 0.37).toFixed(2) + '%'; };
-      const sym = f => f.ch.id === 'arbie' ? 'RBNK' : 'GRNB';
+      const sym = f => f.ch.ticker;
       this.tickerText = `${sym(a)} ${px(a)} ${ch(a)}     ${sym(b)} ${px(b)} ${ch(b)}     ` +
         `5YR FIXED 4.79% ▲     PRIME 4.95% ▼     VARIABLE 5.10% ▲     HELOC 6.20% ▲     ` +
         `HOUSING STARTS 241K ▲     RENEWALS DUE ▲▲▲     MARKET VOLATILITY: ${game.volatility()}     `;
