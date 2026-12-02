@@ -2,17 +2,16 @@
 
 usage: python3 tools/extract.py && python3 tools/post.py
 
-- Arbie: builds <frame>_nohat variants (hat erased, hair drawn in) for every hatted
+- Artie: builds <frame>_nohat variants (hat erased, hair drawn in) for every hatted
   frame, and a hatted version of the hatless throw frame.
-- Green Guy: removes the dust cloud from the launch frame and finds the logo box in
-  each frame (template match) so the game can un-mirror it when he faces left.
+- Green Guy: removes the dust cloud from the launch frame and paints the chest logo
+  out of every frame.
 - Writes frame size, anchor x and the forward-most "tip" point used for hitboxes.
 """
 import glob, json, os
 import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
-from scipy.signal import fftconvolve
 
 A, G = 'assets/arbie/', 'assets/green/'
 load = lambda p: np.asarray(Image.open(p).convert('RGBA')).copy()
@@ -78,7 +77,7 @@ P = 'assets/penguin/'
 for path in [A + 'down.png', G + 'fall.png', G + 'down.png', P + 'down.png']:
     Image.open(path).transpose(Image.FLIP_LEFT_RIGHT).save(path)
 
-# ------------------------------------------------------------------ Arbie
+# ------------------------------------------------------------------ Artie
 guard = load(A + 'guard.png')
 gy0, gbot, gx0, gx1 = find_hat(guard)
 hat = guard[gy0:gbot + 1, gx0 - 1:gx1 + 2].copy()
@@ -125,7 +124,7 @@ for name in ['guard', 'walk', 'block', 'crouch', 'cblock', 'jump', 'punch', 'cpu
 # cleanly, so the game falls back to the hatless guard frame while the hat is out)
 
 # falling / lying frames: the hat is already off his head, so just drop the loose hat
-for name in ['fall', 'down']:
+for name in ['fall', 'down', 'air']:
     a = load(A + name + '.png')
     lab, n = ndi.label(ndi.binary_dilation(a[..., 3] > 40, iterations=1))
     sizes = ndi.sum(a[..., 3] > 40, lab, range(1, n + 1))
@@ -174,39 +173,67 @@ for k, sz in enumerate(sizes):
         slide[lab == k + 1] = 0
 im = Image.fromarray(slide, 'RGBA'); im.crop(im.getbbox()).save(P + 'slide.png')
 
-LOGO_REF = ('guard', [72, 86, 33, 28])
+# Green Guy's chest logo is painted out of every frame: [x, y, w, h] boxes per frame.
+# Pixels in the box that aren't black (arms, outlines) are refilled with the body green,
+# interpolated across each row from the colours just outside the box.
+LOGO_BOXES = {
+    'guard': [70, 84, 37, 32], 'walk': [69, 86, 37, 32], 'block': [64, 91, 37, 32],
+    'jump': [75, 84, 37, 32], 'punch': [73, 84, 37, 32], 'jpunch': [60, 89, 37, 32],
+    'sweep': [72, 80, 37, 32], 'crouch': [56, 92, 40, 35], 'cblock': [70, 94, 40, 35],
+    'cpunch': [80, 87, 40, 35], 'kick': [88, 80, 36, 30], 'jkick': [76, 78, 38, 30],
+    'launch': [168, 92, 34, 32], 'fall': [62, 38, 28, 28], 'down': [70, 20, 24, 24],
+    'dazed': [80, 157, 42, 37, 115],   # shaded hem below: fill from the light green only
+}
 
 
-def grey(a):
-    g = a[..., :3].astype(float).mean(-1)
-    g[a[..., 3] < 40] = 0
-    return g
+def paint_out(a, box):
+    """inpaint the logo: refill it from the surrounding body green by diffusion"""
+    x, y, w, h = box[:4]
+    src_lum = box[4] if len(box) > 4 else 70   # optional: only refill from body green this bright
+    H, W = a.shape[:2]
+    rgb = a[..., :3].astype(float)
+    lum = rgb.mean(-1); sat = rgb.max(-1) - rgb.min(-1)
+    opaque = a[..., 3] > 200
+    inbox = np.zeros((H, W), bool); inbox[max(0, y):y + h, max(0, x):x + w] = True
+    # white areas that continue outside the box are shorts / sleeves, not the logo
+    white = opaque & (lum > 140) & (sat < 70)
+    lab, n = ndi.label(white)
+    spill = np.unique(lab[white & ~inbox]); spill = spill[spill > 0]
+    keep_white = np.isin(lab, spill)
+    # arms / gloves / outlines are dark and grey: keep them
+    dark = ((lum < 60) & (sat < 50)) | ((sat < 22) & (lum < 105))   # (dark *green* is logo)
+    mask = inbox & opaque & ~dark & ~keep_white
+    body = opaque & ~mask & (rgb[..., 1] > rgb[..., 0] + 15) & (lum > src_lum)
+    val = np.where(body[..., None], rgb, 0.0)
+    known = body.astype(float)
+    k = np.ones((3, 3))
+    todo = mask.copy()
+    for _ in range(80):                     # grow inward from the body green
+        if not todo.any():
+            break
+        ssum = np.stack([ndi.convolve(val[..., c] * known, k, mode='constant') for c in range(3)], -1)
+        cnt = ndi.convolve(known, k, mode='constant')
+        grow = todo & (cnt > 0)
+        val[grow] = ssum[grow] / cnt[grow][:, None]
+        known[grow] = 1; todo &= ~grow
+    for _ in range(6):                      # smooth out growth streaks
+        ssum = np.stack([ndi.convolve(val[..., c] * known, k, mode='constant') for c in range(3)], -1)
+        cnt = ndi.convolve(known, k, mode='constant')
+        sm = mask & (cnt > 0)
+        val[sm] = ssum[sm] / cnt[sm][:, None]
+    out = a.copy()
+    fill = mask & (known > 0)
+    out[fill, :3] = np.clip(val[fill], 0, 255).astype(np.uint8)
+    return out
 
 
-ref = load(G + LOGO_REF[0] + '.png')
-lx, ly, lw, lh = LOGO_REF[1]
-tmpl = grey(ref)[ly:ly + lh, lx:lx + lw]
-tmpl = (tmpl - tmpl.mean()) / (tmpl.std() + 1e-6)
-
-
-def match_logo(a):
-    img = grey(a)
-    if img.shape[0] < lh or img.shape[1] < lw:
-        return None
-    num = fftconvolve(img, tmpl[::-1, ::-1], mode='valid')
-    ones = np.ones_like(tmpl)
-    s1 = fftconvolve(img, ones, mode='valid'); s2 = fftconvolve(img ** 2, ones, mode='valid')
-    n = tmpl.size
-    std = np.sqrt(np.maximum(s2 / n - (s1 / n) ** 2, 1e-6))
-    ncc = num / (n * std)
-    y, x = np.unravel_index(np.argmax(ncc), ncc.shape)
-    return (float(ncc[y, x]), [int(x), int(y), lw, lh])
-
+for name, box in LOGO_BOXES.items():
+    save(paint_out(load(G + name + '.png'), box), G + name + '.png')
 
 # ------------------------------------------------------------------ metadata
 AIR = {'jump', 'jpunch', 'jkick', 'torpedo', 'launch'}
 meta = {}
-for ch, d in [('arbie', A), ('green', G), ('penguin', P)]:
+for ch, d in [('arbie', A), ('green', G), ('penguin', P), ('battles', 'assets/battles/')]:
     meta[ch] = {}
     for p in sorted(glob.glob(d + '*.png')):
         n = os.path.basename(p)[:-4]
@@ -221,10 +248,6 @@ for ch, d in [('arbie', A), ('green', G), ('penguin', P)]:
         ys, xs = np.nonzero(al)
         far = xs >= xs.max() - 3
         e['tip'] = [int(xs.max()) - 4, int(h - np.median(ys[far]))]
-        if ch == 'green':
-            m = match_logo(a)
-            if m and m[0] > 0.55:
-                e['logo'] = m[1]
         meta[ch][n] = e
         if base in AIR:
             e['air'] = True

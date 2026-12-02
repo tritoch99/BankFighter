@@ -2,8 +2,20 @@
 
 A browser fighting-game parody: competing bank mascots fight over **marketshare**.
 
-Fighters: **Arbie** (Bowler Boomerang hat throw), **Green Guy** (Convenience Torpedo),
-and **CIBC Penguin** (Frozen Rate Slide, a low belly slide that must be blocked crouching).
+Two teams, **Roy Bank** and **The Competition**. Against the CPU you can pick anyone and the
+CPU takes a fighter from the other team; in 2-player mode Player 1 is Roy Bank and Player 2 is
+The Competition.
+
+- **Roy Bank:** Artie (Bowler Boomerang hat throw) and Battle S (Pug Stampede: charges through on his armoured pug)
+- **The Competition:** Green Guy (Convenience Torpedo) and CIBD Penguin (Frozen Rate Slide,
+  a low belly slide that must be blocked crouching)
+
+Once a match is decided it goes straight to **FINISH THEM**: the winner mashes punch / kick /
+special to fill a gauge that drains on its own and fights back. It always takes at least 4 seconds,
+with the loser shoving the gauge back near the top. Fill it for that fighter's finisher (Artie's hat
+barrage, Battle S's repeated pug charges, Green Guy's twister, the Penguin's ice block); run out of time and the loser just tips
+over. Then it's either *Competition Defeated* or *Beaten by the Competition, better luck next year*.
+The mash difficulty is tuned in `FINISH` at the top of `js/finisher.js`.
 
 ## Run
 
@@ -25,6 +37,8 @@ Then open http://localhost:8765
 | Special | H | L, `/` or Numpad 3 |
 
 - **Block:** hold back (away from your opponent). Hold down-back to block sweeps. Jump attacks have to be blocked standing.
+- **Rate Shock (dizzy):** take a quick flurry of hits and you're left dazed and defenceless for
+  a couple of seconds; mash buttons to recover sooner. Tuned in `DIZZY` at the top of `js/fighter.js`.
 - **Specials:** the special button, or ↓ ↘ → + punch.
 - Esc / P pauses, M mutes, and the backtick key (`` ` ``) toggles the hitbox debug view.
 - Gamepads work: pad 1 controls P1, pad 2 controls P2.
@@ -32,7 +46,8 @@ Then open http://localhost:8765
 ## Layout
 
 - `mascots/sheets/`: the pixel-art sprite sheets the frames are cut from (`old/` holds the previous set).
-  `knockdowns.png` holds Arbie's and Green Guy's hit / falling / lying poses
+  `knockdowns.png` holds Artie's and Green Guy's hit / falling / lying poses, and `gapfill.webp`
+  the knocked-in-air, victory, dazed and Penguin hit poses (both cropped by hand in `extract.py`)
 - `assets/<character>/`: individual sprite frames (generated, don't hand-edit)
 - `js/frames.js`: generated frame metadata (size, anchor, fist/foot tips)
 - `js/characters.js`: which frame each move and state uses, move data, hit headlines
@@ -40,6 +55,7 @@ Then open http://localhost:8765
 - `tools/debug-harness.js`: console helpers for stepping frames and snapshotting moves
 - `js/fighter.js`: fighter state machine, puppet rendering, hitboxes, hat projectile
 - `js/game.js`: scenes, round flow, HUD, scoring
+- `js/finisher.js`: the Finish Them mash gauge and each character's finisher
 - `js/ai.js`: CPU opponent
 - `js/stage.js`: stage background
 - `js/audio.js`: synthesized sound effects and speech-synth announcer
@@ -54,8 +70,8 @@ python3 tools/extract.py && python3 tools/post.py
 
 `extract.py` keys out the flat background and cuts each frame, naming them in reading
 order (the frame list is at the top of the script, so keep the sheet layout the same).
-`post.py` builds Arbie's hat/no-hat variants, removes the dust from Green Guy's launch
-frame, finds his logo in each frame, and writes `js/frames.js`.
+`post.py` builds Artie's hat/no-hat variants, removes the dust from Green Guy's launch
+frame, paints his chest logo out of every frame (boxes in `LOGO_BOXES`), and writes `js/frames.js`.
 Needs Python 3 with Pillow, NumPy and SciPy.
 
 ## Adding a fighter
@@ -63,6 +79,8 @@ Needs Python 3 with Pillow, NumPy and SciPy.
 1. Draw a sheet like `mascots/sheets/penguin_sheet.webp` (poses facing right, flat background,
    same scale throughout) and add its frame list to `SHEETS` in `tools/extract.py`.
 2. Rebuild the frames (above), then add an entry to `CHARACTERS` in `js/characters.js`:
-   which frame each state uses (`pose`), the attack frames (`moves`), and the special.
+   its `team` (`roy` or `comp`), which frame each state uses (`pose`), the attack frames
+   (`moves`), and the special.
    A travelling special like the torpedo or belly slide is just a `dash` config.
-3. Optionally add bad-news headlines for them in `HEADLINES`.
+3. Optionally add bad-news headlines for them in `HEADLINES`, and a finisher in `FINISHERS`
+   in `js/finisher.js` (otherwise they get a generic knock-away).

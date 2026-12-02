@@ -1,10 +1,17 @@
 // Character definitions. Sprite frames live in assets/<id>/<frame>.png (cut from
 // mascots/sheets by tools/) and their metadata (size, anchor, hit tip) in js/frames.js.
 // All frames face RIGHT; `s` scales frames to screen.
+// Two sides: Player 1 fights for Roy Bank, Player 2 / the CPU plays The Competition.
+const TEAMS = {
+  roy:  { name: 'ROY BANK', color: '#4f9bff' },
+  comp: { name: 'THE COMPETITION', color: '#ff5a4a' },
+};
+
 const CHARACTERS = {
   arbie: {
     id: 'arbie',
-    name: 'ARBIE',
+    team: 'roy',
+    name: 'ARTIE',
     title: 'The Bowler-Hatted Lender',
     bank: 'ROYAL BANCSTER MORTGAGE',
     s: 1.15,
@@ -15,9 +22,9 @@ const CHARACTERS = {
     portrait: ['guard', 38, 0, 62, 62],
     // which frame each state shows (every move has its own drawn frame)
     pose: { idle: 'guard', walk: 'walk', crouch: 'crouch', jump: 'jump', block: 'block', crouchBlock: 'cblock',
-            hit: 'hit', fall: 'fall', down: 'down', win: 'jump', windup: 'hatgrab', throw: 'throw' },
-    // hit/fall/down come from a smaller-scale image, so they're scaled up to match
-    frameScale: { hit: 1.25, fall: 1.25, down: 1.25 },
+            hit: 'hit', fall: 'air', down: 'down', win: 'victory', dazed: 'dazed', windup: 'hatgrab', throw: 'throw' },
+    // hit/down come from a smaller-scale image and the gap-fill poses from a bigger one
+    frameScale: { hit: 1.25, fall: 1.25, down: 1.25, air: 0.85, victory: 0.85, dazed: 0.85 },
     ticker: 'RBNK', trailColor: '#8fb4ff',
     moves: { punch: 'punch', cpunch: 'cpunch', kick: 'kick', sweep: 'sweep', jpunch: 'jpunch', jkick: 'jkick' },
     special: 'hat', specialName: 'BOWLER BOOMERANG',
@@ -28,21 +35,53 @@ const CHARACTERS = {
       'I\'ll take that marketshare. Fixed term, of course.',
     ],
   },
+  battles: {
+    id: 'battles',
+    team: 'roy',
+    name: 'BATTLE S',
+    title: 'The Pug-Riding Champion',
+    bank: 'ROY BANK MORTGAGE',
+    s: 1.15,
+    hasHat: false,
+    // the pug is drawn big on the sheet; shrink the riding frames to fit the stage
+    frameScale: { charge1: 0.8, charge2: 0.8, fall: 0.82, victory: 0.82, dazed: 0.82 },
+    hurtW: 86, push: 42,
+    walkF: 3.1, walkB: 2.5,
+    color: '#d4a72c',
+    ticker: 'BTLS', trailColor: '#ffe9a8',
+    portrait: ['guard', 45, 0, 70, 70],
+    pose: { idle: 'guard', walk: 'walk', crouch: 'crouch', jump: 'jump', block: 'block', crouchBlock: 'cblock',
+            hit: 'hit', fall: 'fall', down: 'down', win: 'victory', dazed: 'dazed' },
+    moves: { punch: 'punch', cpunch: 'cpunch', kick: 'kick', sweep: 'sweep', jpunch: 'jpunch', jkick: 'jkick' },
+    special: 'pug', specialName: 'PUG STAMPEDE',
+    // whistles up the armoured pug and charges across the stage
+    dash: { su: 10, act: 30, rec: 14, speed: 12, hurtW: 300, hurtH: 200, sfx: 'torpedo', dust: true,
+            startup: [{ until: 10, frame: 'charge2' }],
+            active: [{ until: 99, frame: 'charge1' }], cycle: ['charge1', 'charge2'], cycleEvery: 4,
+            recovery: 'guard' },
+    quotes: [
+      'My pug closes faster than your underwriters.',
+      'We charge in. You get charged off.',
+      'Heel, competition. HEEL.',
+      'That marketshare? Fetched it.',
+    ],
+  },
   green: {
     id: 'green',
+    team: 'comp',
     name: 'GREEN GUY',
     title: 'The Most Convenient Lender',
     bank: 'GREENBACK MORTGAGE',
     s: 1.15,
     hasHat: false,
-    frameScale: { torpedo: 0.85, launch: 0.95, hit: 1.4, fall: 1.4, down: 1.4 },
+    frameScale: { torpedo: 0.85, launch: 0.95, hit: 1.4, fall: 1.4, down: 1.4, dazed: 0.8 },
     ticker: 'GRNB', trailColor: '#9dff7a',
     hurtW: 106, push: 48,
     walkF: 3.0, walkB: 2.5,
     color: '#5fd13a',
     portrait: ['guard', 22, 0, 120, 120],
     pose: { idle: 'guard', walk: 'walk', crouch: 'crouch', jump: 'jump', block: 'block', crouchBlock: 'cblock',
-            hit: 'hit', fall: 'fall', down: 'down', win: 'jump' },
+            hit: 'hit', fall: 'fall', down: 'down', win: 'jump', dazed: 'dazed' },
     moves: { punch: 'punch', cpunch: 'cpunch', kick: 'kick', sweep: 'sweep', jpunch: 'jpunch', jkick: 'jkick' },
     special: 'torpedo', specialName: 'CONVENIENCE TORPEDO',
     // head-first rocket: coil, launch, fly, then tumble back to his feet
@@ -59,7 +98,8 @@ const CHARACTERS = {
   },
   penguin: {
     id: 'penguin',
-    name: 'CIBC PENGUIN',
+    team: 'comp',
+    name: 'CIBD PENGUIN',
     title: 'The Cool-Headed Closer',
     bank: 'ICEBERG MORTGAGE',
     s: 1.12,
@@ -70,7 +110,8 @@ const CHARACTERS = {
     ticker: 'PNGN', trailColor: '#bfeaff',
     portrait: ['guard', 40, 0, 80, 80],
     pose: { idle: 'guard', walk: 'walk', crouch: 'crouch', jump: 'jump', block: 'block', crouchBlock: 'cblock',
-            hit: 'guard', fall: 'down', down: 'down', win: 'squawk' },
+            hit: 'hit', hitLow: 'hitlow', fall: 'down', down: 'down', win: 'squawk', dazed: 'dazed' },
+    frameScale: { hit: 0.9, hitlow: 0.9, dazed: 0.92 },
     moves: { punch: 'punch', cpunch: 'cpunch', kick: 'kick', sweep: 'sweep', jpunch: 'jpunch', jkick: 'jkick' },
     special: 'slide', specialName: 'FROZEN RATE SLIDE',
     // squawk, then a low belly slide along the ice: must be blocked crouching
@@ -98,6 +139,7 @@ const MOVES = {
   jkick:  { name: 'jkick',  su: 5, act: 14, rec: 6,  dmg: 9, hs: 19, bs: 12, push: 6, level: 'high', air: true, cash: 21_000_000 },
   hat:    { name: 'hat',    dmg: 10, hs: 20, bs: 14, push: 6, level: 'mid', chip: 1.5, special: true, cash: 42_000_000 },
   torpedo:{ name: 'torpedo',dmg: 15, hs: 0,  bs: 18, push: 8, level: 'mid', chip: 2,   special: true, knockdown: true, cash: 65_000_000 },
+  pug:    { name: 'pug',    dmg: 14, hs: 0,  bs: 18, push: 9, level: 'mid', chip: 2,   special: true, knockdown: true, cash: 60_000_000 },
   slide:  { name: 'slide',  dmg: 13, hs: 0,  bs: 16, push: 8, level: 'low', chip: 2,   special: true, knockdown: true, cash: 55_000_000 },
 };
 
@@ -107,6 +149,7 @@ const HEADLINES = {
   bad: {
     green: ['CREATED MORTGAGE PRIME'],
     arbie: ['RATE HIKE!', 'MISSED RENEWAL', 'LOW APPRAISAL'],
+    battles: ['PUG ATE THE PAPERWORK', 'RATE HOLD EXPIRED', 'CAPE CAUGHT IN DOOR'],
     penguin: ['RATES FROZEN!', 'COLD CALL FLOPPED', 'SKATING ON THIN ICE'],
   },
 };

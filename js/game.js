@@ -66,7 +66,8 @@ const Game = {
 
   drawFrame(ctx, id, name, x, y, height, flip = false, alt = false) {
     const F = FRAMES[id][name], img = ASSETS[id][name];
-    const sc = height / FRAMES[id].guard.h, w = F.w * sc, h = F.h * sc;
+    const fs = CHARACTERS[id].frameScale, k = (fs && fs[name.replace('_nohat', '')]) || 1;
+    const sc = height / FRAMES[id].guard.h * k, w = F.w * sc, h = F.h * sc;
     ctx.save(); ctx.translate(x, y); if (flip) ctx.scale(-1, 1);
     if (alt) ctx.filter = 'hue-rotate(150deg) saturate(1.3)';
     ctx.drawImage(img, -F.ax * sc, -h, w, h);
@@ -108,7 +109,7 @@ const Game = {
       SFX.play('confirm');
       if (this.menuIdx === 0 || this.menuIdx === 1) {
         this.mode = this.menuIdx === 0 ? '1p' : '2p';
-        this.sel = { idx: [0, 1], done: [false, this.mode === '1p' ? true : false], t: 0 };
+        this.sel = { pick: [0, 0], done: [false, false], t: 0, cpuId: null };
         this.scene = 'select';
         SFX.say('Choose your lender');
       } else if (this.menuIdx === 2) {
@@ -117,28 +118,43 @@ const Game = {
     }
   },
 
+  // 1 player: pick anyone, the CPU picks a rival from the other team.
+  // 2 players: Player 1 picks from Roy Bank, Player 2 from The Competition.
+  teamIds(team) { return Object.keys(CHARACTERS).filter(id => CHARACTERS[id].team === team); },
+  rosterOrder() { return [...this.teamIds('roy'), ...this.teamIds('comp')]; },
+  pickPool(side) {
+    if (this.mode === '1p') return side === 0 ? this.rosterOrder() : [];
+    return this.teamIds(side === 0 ? 'roy' : 'comp');
+  },
+  selected(side) {
+    if (this.mode === '1p' && side === 1) return this.sel.cpuId;
+    const pool = this.pickPool(side); return pool[this.sel.pick[side] % pool.length];
+  },
+
   updateSelect() {
-    const ids = Object.keys(CHARACTERS);
     const s = this.sel; s.t++;
     for (const p of [0, 1]) {
       if (this.mode === '1p' && p === 1) continue;
+      const pool = this.pickPool(p);
       const m = Input.menu(this.mode === '1p' ? 'any' : p === 0 ? 'p1' : 'p2');
       if (p === 0 && m.back && !s.done[0]) { this.scene = 'title'; return; }
-      if (s.done[p]) { if (m.back) { s.done[p] = false; SFX.play('select'); } continue; }
-      if (m.left) { s.idx[p] = (s.idx[p] + ids.length - 1) % ids.length; SFX.play('select'); }
-      if (m.right) { s.idx[p] = (s.idx[p] + 1) % ids.length; SFX.play('select'); }
+      if (s.done[p]) { if (m.back) { s.done[p] = false; if (this.mode === '1p') s.done[1] = false; SFX.play('select'); } continue; }
+      if (m.left) { s.pick[p] = (s.pick[p] + pool.length - 1) % pool.length; SFX.play('select'); }
+      if (m.right) { s.pick[p] = (s.pick[p] + 1) % pool.length; SFX.play('select'); }
       if (m.ok) {
-        s.done[p] = true; SFX.play('confirm'); SFX.say(CHARACTERS[ids[s.idx[p]]].name.toLowerCase());
-        if (this.mode === '1p') {   // CPU picks a random rival
-          const others = ids.map((_, i) => i).filter(i => i !== s.idx[0]);
-          s.idx[1] = others[Math.floor(Math.random() * others.length)];
+        s.done[p] = true; SFX.play('confirm'); SFX.say(CHARACTERS[this.selected(p)].name.toLowerCase());
+        if (this.mode === '1p') {                 // CPU takes someone from the other team
+          const mine = CHARACTERS[this.selected(0)].team;
+          const rivals = this.teamIds(mine === 'roy' ? 'comp' : 'roy');
+          s.cpuId = rivals[Math.floor(Math.random() * rivals.length)];
+          s.done[1] = true;
         }
       }
     }
     if (s.done[0] && s.done[1]) {
       s.go = (s.go || 0) + 1;
-      if (s.go > 50) this.startMatch(ids[s.idx[0]], ids[s.idx[1]]);
-    }
+      if (s.go > 50) this.startMatch(this.selected(0), this.selected(1));
+    } else s.go = 0;
   },
 
   startMatch(c1, c2) {
@@ -153,7 +169,7 @@ const Game = {
     for (const f of this.fighters) { f.reset(); f.combo = 0; }
     this.projectiles = []; this.particles = [];
     this.timer = ROUND_TIME * 60;
-    this.phase = 'intro'; this.t = 0; this.tally = null; this.paused = false;
+    this.phase = 'intro'; this.t = 0; this.tally = null; this.paused = false; this.matchPoint = false;
     const final = this.fighters[0].wins === ROUNDS_TO_WIN - 1 && this.fighters[1].wins === ROUNDS_TO_WIN - 1;
     const label = final ? 'FINAL QUARTER' : `QUARTER ${this.round}`;
     this.showBig(label, 80, '#ffffff');
@@ -187,21 +203,30 @@ const Game = {
         if (--this.timer <= 0) this.endByTime();
         break;
       case 'ko': case 'timeup':
-        if (this.t === 110) {
+        if (this.t === 110 && !this.matchPoint) {
           for (const f of this.fighters) if (f === this.roundWinner && f.grounded && f.state !== 'ko') {
             f.state = 'win'; f.anim = 0; f.move = null;
           }
         }
-        if (this.t >= 170) this.beginTally();
+        if (this.matchPoint) {
+          // match decided: bank the round bonuses quietly and go straight to FINISH THEM
+          if (this.t >= 75) {
+            const w = this.roundWinner;
+            for (const [, amt] of this.roundBonuses(w)) w.cash += amt;
+            w.wins++;
+            Finisher.start(this, w, this.opponentOf(w));
+          }
+        } else if (this.t >= 170) this.beginTally();
         break;
       case 'tally': this.updateTally(m); break;
+      case 'finish': Finisher.update(); break;
     }
 
     // slow-motion on KO
     const slow = this.phase === 'ko' && this.t < 60 && this.t % 3 !== 0;
     if (!slow) {
       a.update(inputs[0]); b.update(inputs[1]);
-      this.pushApart();
+      if (this.phase !== 'finish') this.pushApart();
       for (const p of this.projectiles) p.update();
       this.projectiles = this.projectiles.filter(p => !p.dead);
       a.pose = a.computePose(); b.pose = b.computePose();
@@ -327,7 +352,10 @@ const Game = {
     this.roundWinner = A; this.roundReason = 'ko';
     const other = this.opponentOf(D);
     if (other.hp <= 0) this.roundWinner = null; // double KO
-    if (this.roundWinner) {
+    this.matchPoint = this.decidesMatch(this.roundWinner);
+    if (this.matchPoint) {
+      SFX.say(`${A.ch.name.toLowerCase()}!`, 0.5, 0.9);   // straight on to FINISH THEM, no victory banner
+    } else if (this.roundWinner) {
       this.showBig(`${A.ch.name} WINS QUARTER`, 140, A.ch.color, `${D.ch.name}: QUARTER LOST`);
       SFX.say(`${A.ch.name.toLowerCase()} wins quarter!`, 0.5, 0.9);
     } else {
@@ -344,20 +372,30 @@ const Game = {
     const [a, b] = this.fighters;
     this.phase = 'timeup'; this.t = 0; this.roundReason = 'time';
     this.roundWinner = a.hp > b.hp ? a : b.hp > a.hp ? b : null;
-    this.showBig('QUARTER CLOSED', 140, '#ffffff', this.roundWinner ? `${this.roundWinner.ch.name} WINS QUARTER` : 'FLAT QUARTER — NO WINNER');
+    this.matchPoint = this.decidesMatch(this.roundWinner);
+    this.showBig('QUARTER CLOSED', this.matchPoint ? 60 : 140, '#ffffff',
+      this.matchPoint ? null : this.roundWinner ? `${this.roundWinner.ch.name} WINS QUARTER` : 'FLAT QUARTER — NO WINNER');
     SFX.play('bell');
     SFX.say('Quarter closed');
   },
 
+  decidesMatch(w) {
+    return !!w && (w.wins + 1 >= ROUNDS_TO_WIN || this.round >= 5);
+  },
+
+  roundBonuses(w) {
+    const items = [];
+    if (!w) return items;
+    if (this.roundReason === 'ko') items.push(['CLOSING BONUS', 250_000_000]);
+    items.push(['EARLY CLOSE BONUS', Math.ceil(this.timer / 60) * 2_500_000]);
+    if (w.hp >= 100) items.push(['PERFECT QUARTER', 500_000_000]);
+    return items;
+  },
+
   beginTally() {
     const w = this.roundWinner;
-    const items = [];
-    if (w) {
-      if (this.roundReason === 'ko') items.push(['CLOSING BONUS', 250_000_000]);
-      items.push(['EARLY CLOSE BONUS', Math.ceil(this.timer / 60) * 2_500_000]);
-      if (w.hp >= 100) items.push(['PERFECT QUARTER', 500_000_000]);
-      w.wins++;
-    }
+    const items = this.roundBonuses(w);
+    if (w) w.wins++;
     this.phase = 'tally'; this.t = 0;
     this.tally = { items, idx: 0, shown: 0, counting: 0, winner: w };
     if (w && w.hp >= 100) SFX.say('Perfect quarter!');
@@ -382,14 +420,19 @@ const Game = {
     if (this.t > 120 || (m.ok && this.t > 20)) {
       const [a, b] = this.fighters;
       const maxed = a.wins >= ROUNDS_TO_WIN || b.wins >= ROUNDS_TO_WIN || this.round >= 5;
-      if (maxed) this.endMatch();
+      if (maxed) { const w = this.matchWinner(); Finisher.start(this, w, this.opponentOf(w)); }
       else { this.round++; this.startRound(); }
     }
   },
 
+  matchWinner() {
+    const [a, b] = this.fighters;
+    return a.wins > b.wins ? a : b.wins > a.wins ? b : a.cash >= b.cash ? a : b;
+  },
+
   endMatch() {
     const [a, b] = this.fighters;
-    let w = a.wins > b.wins ? a : b.wins > a.wins ? b : a.cash >= b.cash ? a : b;
+    const w = this.matchWinner();
     const l = this.opponentOf(w);
     const best = Math.max(a.cash, b.cash);
     const record = best > this.topEarner;
@@ -477,12 +520,14 @@ const Game = {
     const order = [...this.fighters].sort((p, q) => (p.state === 'attack' || p.state === 'special' ? 1 : 0) - (q.state === 'attack' || q.state === 'special' ? 1 : 0));
     for (const f of order) f.draw(ctx);
     for (const p of this.projectiles) p.draw(ctx);
+    if (this.phase === 'finish') Finisher.drawFront(ctx);
     this.drawParticles(ctx);
     if (this.debug) this.drawDebug(ctx);
     ctx.restore();
     this.drawHUD(ctx);
     if (this.bigText) this.drawBigText(ctx);
     if (this.phase === 'tally') this.drawTally(ctx);
+    if (this.phase === 'finish') Finisher.drawUI(ctx);
     if (this.paused) {
       ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H);
       this.outlined(ctx, 'RATES FROZEN', W / 2, H / 2 - 10, 56, '#ffd84a');
@@ -524,8 +569,13 @@ const Game = {
             ctx.fillStyle = '#b07d10'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center'; ctx.fillText('$', 0, 3);
           }
           ctx.restore(); break;
-        case 'text':
-          this.outlined(ctx, p.text, p.x, p.y, p.size * (1 + Math.max(0, (k - 0.85)) * 3), p.color); break;
+        case 'text': {
+          // keep popups fully on screen
+          const size = p.size * (1 + Math.max(0, (k - 0.85)) * 3);
+          ctx.font = `${size}px Impact, "Arial Black", sans-serif`;
+          const half = ctx.measureText(p.text).width / 2 + 8;
+          this.outlined(ctx, p.text, clamp(p.x, half, W - half), clamp(p.y, size, H - size), size, p.color); break;
+        }
         case 'dust':
           ctx.fillStyle = 'rgba(200,190,180,0.5)';
           ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (1.5 - k), 0, Math.PI * 2); ctx.fill(); break;
@@ -583,8 +633,13 @@ const Game = {
       ctx.restore();
       // name + wins
       this.outlined(ctx, f.ch.name, flip ? x + barW : x, y + barH + 16, 20, '#fff', flip ? 'right' : 'left');
+      const team = TEAMS[f.ch.team];
+      this.outlined(ctx, team.name, flip ? x + barW : x, y + barH + 34, 12, team.color, flip ? 'right' : 'left', 'Arial');
+      ctx.font = '20px Impact, "Arial Black", sans-serif';
+      const nameW = ctx.measureText(f.ch.name).width;
       for (let i = 0; i < f.wins; i++) {
-        const cx = flip ? x + barW - 130 - i * 22 : x + 130 + i * 22;
+        const off = nameW + 20 + i * 22;            // round-win coins sit just past the name
+        const cx = flip ? x + barW - off : x + off;
         ctx.fillStyle = '#ffd23a'; ctx.beginPath(); ctx.arc(cx, y + barH + 16, 8, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = '#7a5200'; ctx.lineWidth = 2; ctx.stroke();
         ctx.fillStyle = '#7a5200'; ctx.font = 'bold 11px Arial'; ctx.textAlign = 'center'; ctx.fillText('$', cx, y + barH + 17);
@@ -618,6 +673,8 @@ const Game = {
     g.addColorStop(0, '#ffffff'); g.addColorStop(0.5, b.color); g.addColorStop(1, '#a05a00');
     ctx.font = '78px Impact, "Arial Black", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    const fit = Math.min(1, 900 / ctx.measureText(b.text).width);
+    if (fit < 1) ctx.scale(fit, fit);
     ctx.strokeStyle = '#000'; ctx.lineWidth = 12; ctx.strokeText(b.text, 0, 0);
     ctx.fillStyle = g; ctx.fillText(b.text, 0, 0);
     if (b.sub) this.outlined(ctx, b.sub, 0, 56, 26, '#fff');
@@ -650,6 +707,7 @@ const Game = {
     ctx.fillStyle = 'rgba(5,5,20,0.55)'; ctx.fillRect(0, 0, W, H);
     // mascots
     this.drawFrame(ctx, 'arbie', 'guard', 120, 505 + Math.sin(this.anim * 0.05) * 3, 320);
+    this.drawFrame(ctx, 'battles', 'guard', 232, 512 + Math.sin(this.anim * 0.05 + 1) * 3, 240);
     this.drawFrame(ctx, 'penguin', 'guard', 735, 512 + Math.sin(this.anim * 0.05 + 4) * 3, 230, true);
     this.drawFrame(ctx, 'green', 'guard', 865, 505 + Math.sin(this.anim * 0.05 + 2) * 3, 300, true);
     // title
@@ -697,49 +755,58 @@ const Game = {
       'BLOCK: hold BACK (away from your rival). Hold DOWN-BACK to block sweeps.',
       'Jump-ins must be blocked standing. Sweeps (down + kick) must be blocked crouching.',
       'Specials also come out with ↓ ↘ → + punch.  Jump + punch/kick for air attacks.',
-      'ARBIE — Bowler Boomerang: throws his hat, which flies back to his head.',
+      'ARTIE — Bowler Boomerang: throws his hat, which flies back to his head.',
       'GREEN GUY — Convenience Torpedo: head-first rocket. Ducks under hats!',
-      'CIBC PENGUIN — Frozen Rate Slide: low belly slide. Block it crouching!',
-      'Combos earn multiplied cash. Winning a quarter by KO = $250M closing bonus. Esc = pause.',
-      'Gamepads supported (pad 1 = P1, pad 2 = P2).',
+      'CIBD PENGUIN — Frozen Rate Slide: low belly slide. Block it crouching!',
+      'BATTLE S — Pug Stampede: rides his armoured pug straight through you.',
+      'Win the match and it\'s FINISH THEM: mash punch / kick / special to fill the gauge!',
+      'Take a flurry of hits and you\'re hit with RATE SHOCK (dizzy): mash buttons to shake it off!',
+      'Combos earn multiplied cash. KO a quarter = $250M closing bonus. Esc = pause. Gamepads work.',
     ];
-    tips.forEach((t, i) => this.outlined(ctx, t, W / 2, 300 + i * 28, 16, '#ddd', 'center', 'Arial'));
+    tips.forEach((t, i) => this.outlined(ctx, t, W / 2, 280 + i * 23, 15, '#ddd', 'center', 'Arial'));
     this.outlined(ctx, 'PRESS ENTER', W / 2, 515, 18, '#ffd84a');
   },
 
   drawSelect(ctx) {
     Stage.draw(ctx, this);
     ctx.fillStyle = 'rgba(5,5,20,0.7)'; ctx.fillRect(0, 0, W, H);
-    this.outlined(ctx, 'SELECT YOUR LENDER', W / 2, 46, 44, '#ffd84a');
-    const ids = Object.keys(CHARACTERS);
+    this.outlined(ctx, 'SELECT YOUR LENDER', W / 2, 34, 38, '#ffd84a');
     const s = this.sel;
-    ids.forEach((id, i) => {
-      const ch = CHARACTERS[id];
-      const n = ids.length, x = W / 2 + (i - (n - 1) / 2) * 300, y = 80, w = 270, h = 330;
+    const sides = [this.teamIds('roy'), this.teamIds('comp')];
+    const all = this.rosterOrder();
+    const n = all.length, gap = Math.min(300, 900 / n), w = gap - 30, h = 310, y = 92;
+    const xOf = i => W / 2 + (i - (n - 1) / 2) * gap;
+    // team banners over each side's panels
+    [0, 1].forEach(side => {
+      const ids = sides[side], team = TEAMS[side === 0 ? 'roy' : 'comp'];
+      const i0 = side === 0 ? 0 : sides[0].length, i1 = i0 + ids.length - 1;
+      const x0 = xOf(i0) - w / 2, x1 = xOf(i1) + w / 2;
+      ctx.fillStyle = team.color; ctx.globalAlpha = 0.85; ctx.fillRect(x0, y - 26, x1 - x0, 20); ctx.globalAlpha = 1;
+      this.outlined(ctx, team.name, (x0 + x1) / 2, y - 16, 16, '#fff');
+    });
+    const cursors = [0, 1].map(p => ({ p, id: (p === 0 || this.mode === '2p' || s.done[1]) ? this.selected(p) : null }));
+    all.forEach((id, i) => {
+      const ch = CHARACTERS[id], right = ch.team === 'comp', x = xOf(i);
       const g = ctx.createLinearGradient(0, y, 0, y + h);
       g.addColorStop(0, ch.color); g.addColorStop(1, '#0a0a14');
       ctx.fillStyle = g; ctx.globalAlpha = 0.5; ctx.fillRect(x - w / 2, y, w, h); ctx.globalAlpha = 1;
       const bob = Math.sin(this.anim * 0.06 + i) * 3;
-      const chosen = s.done[0] && s.idx[0] === i || s.done[1] && s.idx[1] === i;
-      const fr = chosen ? ch.pose.win : 'guard';
-      const flip = i > (n - 1) / 2;
-      this.drawFrame(ctx, id, fr, x + (flip ? 20 : -20), y + 312 + bob, 260, flip);
-      this.outlined(ctx, ch.name, x, y + h + 22, 28, '#fff');
-      this.outlined(ctx, ch.bank, x, y + h + 48, 16, ch.color);
-      this.outlined(ctx, `SPECIAL: ${ch.specialName}`, x, y + h + 70, 13, '#ddd', 'center', 'Arial');
-      for (const p of [0, 1]) {
-        if (s.idx[p] !== i) continue;
-        if (this.mode === '1p' && p === 1 && !s.done[0]) continue;
-        const col = p === 0 ? '#3da5ff' : '#ff5a4a';
-        ctx.strokeStyle = col; ctx.lineWidth = s.done[p] ? 6 : 3 + Math.sin(this.anim * 0.25) * 2;
-        const inset = p === 0 ? 0 : 8;
+      const on = cursors.filter(c => c.id === id);
+      const fr = on.some(c => s.done[c.p]) ? ch.pose.win : 'guard';
+      this.drawFrame(ctx, id, fr, x + (right ? 15 : -15), y + 295 + bob, Math.min(250, w), right);
+      this.outlined(ctx, ch.name, x, y + h + 20, Math.min(26, w / 9), '#fff');
+      this.outlined(ctx, ch.bank, x, y + h + 44, 14, ch.color);
+      this.outlined(ctx, `SPECIAL: ${ch.specialName}`, x, y + h + 64, 12, '#ddd', 'center', 'Arial');
+      for (const c of on) {
+        const col = c.p === 0 ? '#3da5ff' : '#ff5a4a', inset = c.p === 0 ? 0 : 8;
+        ctx.strokeStyle = col; ctx.lineWidth = s.done[c.p] ? 6 : 3 + Math.sin(this.anim * 0.25) * 2;
         ctx.strokeRect(x - w / 2 + inset, y + inset, w - inset * 2, h - inset * 2);
-        const label = p === 0 ? '1P' : this.mode === '1p' ? 'CPU' : '2P';
-        this.outlined(ctx, label + (s.done[p] ? ' ✓' : ''), p === 0 ? x - w / 2 + 30 : x + w / 2 - 34, y + 22 + inset, 22, col);
+        const label = c.p === 0 ? '1P' : this.mode === '1p' ? 'CPU' : '2P';
+        this.outlined(ctx, label + (s.done[c.p] ? ' ✓' : ''), c.p === 0 ? x - w / 2 + 30 : x + w / 2 - 34, y + 22 + inset, 22, col);
       }
     });
     const hint = this.mode === '1p' ? 'A/D or ←/→ to choose · F or ENTER to confirm' : 'P1: A/D + F    ·    P2: ←/→ + J (or Num1)';
-    this.outlined(ctx, hint, W / 2, 525, 15, '#bbb', 'center', 'Arial');
+    this.outlined(ctx, hint, W / 2, 528, 15, '#bbb', 'center', 'Arial');
   },
 
   drawResults(ctx) {
@@ -747,9 +814,13 @@ const Game = {
     Stage.draw(ctx, this);
     ctx.fillStyle = 'rgba(5,5,20,0.72)'; ctx.fillRect(0, 0, W, H);
     const ch = r.w.ch;
-    this.drawFrame(ctx, ch.id, ch.pose.win, 200, 500 - Math.abs(Math.sin(r.t * 0.08)) * 14, 340, false, r.w.alt);
-    this.outlined(ctx, `${ch.name} WINS!`, 640, 80, 64, '#ffd84a');
-    this.outlined(ctx, `${r.l.ch.name}: ${r.w.wins} QUARTER${r.w.wins === 1 ? '' : 'S'} LOST`, 640, 130, 22, '#ff5a4a');
+    const hop = ch.pose.win === ch.pose.jump ? Math.abs(Math.sin(r.t * 0.08)) * 14 : 0;
+    this.drawFrame(ctx, ch.id, ch.pose.win, 200, 500 - hop, 340, false, r.w.alt);
+    const roy = ch.team === 'roy';
+    this.outlined(ctx, roy ? 'COMPETITION DEFEATED' : 'BEATEN BY THE COMPETITION', 640, 40, 28, roy ? '#7dff6b' : '#ff5a4a');
+    this.outlined(ctx, `${ch.name} WINS!`, 640, 88, 56, '#ffd84a');
+    this.outlined(ctx, roy ? `${r.l.ch.name}: ${r.w.wins} QUARTER${r.w.wins === 1 ? '' : 'S'} LOST`
+                           : 'BETTER LUCK NEXT YEAR', 640, 132, 22, roy ? '#ff5a4a' : '#ffb0a8');
     // speech bubble
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.roundRect(420, 165, 440, 80, 14); ctx.fill(); ctx.stroke();

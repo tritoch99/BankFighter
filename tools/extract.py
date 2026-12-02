@@ -19,6 +19,9 @@ SHEETS = {
     'penguin': ['guard', 'walk', 'block', 'crouch', 'cblock', 'jump',
                 'slide', 'squawk', 'punch', 'cpunch', 'jpunch',
                 'kick', 'sweep', 'jkick', 'down'],
+    'battles': ['guard', 'walk', 'block', 'crouch', 'cblock', 'jump',
+                'punch', 'cpunch', 'jpunch', 'kick', 'sweep', 'jkick',
+                'hit', 'down', 'charge1', 'charge2'],
 }
 
 # Hit / knockdown poses come from a labelled screenshot, so they're cropped by hand:
@@ -30,6 +33,20 @@ KNOCKDOWNS = [
     ('green', 'hit', 36, 212, 133, 352),
     ('green', 'fall', 160, 210, 336, 326),
     ('green', 'down', 338, 272, 519, 350),
+]
+
+# Second labelled sheet that fills in the remaining poses (mascots/sheets/gapfill.webp)
+GAPFILL = [
+    ('arbie', 'air', 16, 40, 342, 264),
+    ('arbie', 'victory', 348, 24, 522, 354),
+    ('arbie', 'dazed', 546, 46, 737, 356),
+    ('battles', 'fall', 734, 96, 968, 320),
+    ('battles', 'victory', 972, 12, 1170, 354),
+    ('battles', 'dazed', 1182, 60, 1358, 354),
+    ('green', 'dazed', 66, 398, 276, 716),
+    ('penguin', 'hit', 388, 438, 616, 716),
+    ('penguin', 'hitlow', 724, 508, 1046, 702),
+    ('penguin', 'dazed', 1116, 438, 1325, 716),
 ]
 
 
@@ -91,9 +108,9 @@ def extract(ch, names):
         print(ch, name, img.size)
 
 
-def extract_knockdowns():
-    sheet = np.asarray(Image.open('mascots/sheets/knockdowns.png').convert('RGB')).astype(np.float32)
-    for ch, name, x0, y0, x1, y1 in KNOCKDOWNS:
+def extract_boxes(path, boxes):
+    sheet = np.asarray(Image.open(path).convert('RGB')).astype(np.float32)
+    for ch, name, x0, y0, x1, y1 in boxes:
         rgb = sheet[y0:y1, x0:x1]
         border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
         bg = np.median(border, axis=0)
@@ -102,7 +119,10 @@ def extract_knockdowns():
         fg = ndi.binary_opening(alpha > 0.5, iterations=1)
         lab, n = ndi.label(ndi.binary_dilation(fg, iterations=2))
         sizes = ndi.sum(fg, lab, range(1, n + 1))
-        keep = np.isin(lab, [k + 1 for k in range(n) if sizes[k] > 25])
+        # drop specks, and slivers of a neighbouring pose cut off at the crop edge
+        objs = ndi.find_objects(lab)
+        edge = lambda o: o[0].start == 0 or o[1].start == 0 or o[0].stop == lab.shape[0] or o[1].stop == lab.shape[1]
+        keep = np.isin(lab, [k + 1 for k in range(n) if sizes[k] > 25 and not (edge(objs[k]) and sizes[k] < 3000)])
         a3 = np.maximum(alpha, 1e-3)[..., None]
         col = np.clip((rgb - (1 - a3) * bg) / a3, 0, 255)
         a = (alpha * keep * 255).astype(np.uint8); a[a < 20] = 0
@@ -117,4 +137,5 @@ if __name__ == '__main__':
         for f in os.listdir(f'assets/{ch}') if os.path.isdir(f'assets/{ch}') else []:
             os.remove(f'assets/{ch}/{f}')
         extract(ch, names)
-    extract_knockdowns()
+    extract_boxes('mascots/sheets/knockdowns.png', KNOCKDOWNS)
+    extract_boxes('mascots/sheets/gapfill.webp', GAPFILL)

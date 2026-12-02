@@ -2,6 +2,8 @@ const GROUND = 470;
 const STAGE_L = 40, STAGE_R = 920;
 const GRAV = 0.8;
 const JUMP_V = -15.5;
+// stun meter: damage builds it, it drains over time; past 'at' the next hit leaves you dizzy
+const DIZZY = { at: 18, decay: 0.05, len: 110, cool: 240 };
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -27,6 +29,7 @@ class Fighter {
     this.move = null; this.mf = 0; this.sf = 0; this.hitDone = false;
     this.hitstop = 0; this.stun = 0; this.stunMax = 1; this.flash = 0;
     this.combo = 0; this.airAttackUsed = false; this.hatOut = false;
+    this.dizzy = 0; this.dizzyCool = 0; this.hitLow = false;   // stun meter: a flurry of hits leaves you dazed
     this.invuln = 0; this.kd = null; this.dirHist = [];
     this.input = { left: false, right: false, up: false, down: false };
     this.holdBack = false; this.jumpDir = 0;
@@ -52,10 +55,13 @@ class Fighter {
   // ---------------------------------------------------------------- update
   update(inp) {
     if (this.hitstop > 0) { this.hitstop--; return; }
+    if (this.state === 'script') { this.anim++; if (this.flash > 0) this.flash--; return; }
     this.input = inp;
     this.t++; this.anim++;
     if (this.flash > 0) this.flash--;
     if (this.invuln > 0) this.invuln--;
+    if (this.dizzyCool > 0) this.dizzyCool--;
+    this.dizzy = Math.max(0, this.dizzy - DIZZY.decay);
 
     const fwd = this.facing > 0 ? inp.right : inp.left;
     const back = this.facing > 0 ? inp.left : inp.right;
@@ -97,8 +103,15 @@ class Fighter {
         this.stun--;
         if (this.grounded) this.vx *= 0.82;
         if (this.stun <= 0 && this.grounded) {
-          this.state = inp.down ? 'crouch' : 'idle'; this.vx = 0;
+          if (this.state === 'hitstun' && this.dizzy >= DIZZY.at && this.hp > 0) this.getDizzy();
+          else { this.state = inp.down ? 'crouch' : 'idle'; this.vx = 0; }
         }
+        break;
+      case 'dizzy':
+        // stars and all: can't move or block; mashing shakes it off sooner
+        this.vx *= 0.8;
+        if (inp.punch || inp.kick || inp.special) this.stun -= 4;
+        if (--this.stun <= 0) { this.state = 'idle'; this.dizzyCool = DIZZY.cool; }
         break;
       case 'knockdown': case 'ko':
         this.updateKnockdown(); break;
@@ -235,10 +248,19 @@ class Fighter {
       return;
     }
     this.flash = 7;
+    if (this.state === 'dizzy') { this.dizzy = 0; this.dizzyCool = DIZZY.cool; }
+    else if (this.dizzyCool <= 0) this.dizzy += m.dmg;
+    this.hitLow = this.crouching;
     if (this.hp <= 0) { this.knockdown(dir, true); return; }
     if (m.knockdown || !this.grounded) { this.knockdown(dir, false); return; }
     this.state = 'hitstun'; this.stun = m.hs; this.stunMax = m.hs;
     this.vx = dir * m.push; this.move = null;
+  }
+
+  getDizzy() {
+    this.state = 'dizzy'; this.stun = DIZZY.len; this.stunMax = DIZZY.len; this.dizzy = 0; this.vx = 0;
+    this.game.flashText('RATE SHOCK!', this);
+    SFX.play('ko');
   }
 
   knockdown(dir, ko) {
@@ -264,7 +286,7 @@ class Fighter {
   // Standing height on screen (from the idle frame)
   get H() { return FRAMES[this.ch.id].guard.h * this.ch.s; }
 
-  // pick the hatless variant of a frame when Arbie's hat is out
+  // pick the hatless variant of a frame when Artie's hat is out
   frameName(base, hatOn = !this.hatOut) {
     if (this.ch.hasHat && !hatOn && FRAMES[this.ch.id][base + '_nohat']) return base + '_nohat';
     return base;
@@ -293,7 +315,7 @@ class Fighter {
   localToWorld(lx, ly) { return [this.x + lx * this.facing, this.y + ly]; }
 
   hurtbox() {
-    if (this.invuln > 0 || this.state === 'ko') return null;
+    if (this.invuln > 0 || this.state === 'ko' || this.state === 'script') return null;
     const H = this.H, W = this.ch.hurtW;
     if (this.state === 'special' && this.ch.dash && this.dashActive()) {
       const d = this.ch.dash;
@@ -323,6 +345,12 @@ class Fighter {
   // ---------------------------------------------------------------- pose
   computePose() {
     const ch = this.ch, P = ch.pose, H = this.H, a = this.anim;
+    if (this.state === 'script') {
+      // pose set directly by the finisher: { frame, tilt, pc, dy, sx (horizontal squash/spin), tint }
+      const sp = this.scriptPose || {};
+      return { frame: this.frameName(sp.frame || P.idle), dy: sp.dy || 0, tilt: sp.tilt || 0, pc: sp.pc || 0,
+               sx: sp.sx == null ? 1 : sp.sx, tint: sp.tint || null };
+    }
     const p = { frame: P.idle, dy: 0, tilt: 0, pc: 0 };
     const ext = m => {
       if (this.mf < m.su) return 0.25 * this.mf / m.su;
@@ -363,7 +391,10 @@ class Fighter {
           const d = ch.dash, sf = this.sf, end = d.su + d.act;
           const pick = list => (list.find(e => sf < e.until) || list[list.length - 1]).frame;
           if (sf < d.su) p.frame = pick(d.startup);
-          else if (sf < end) { p.frame = pick(d.active); if (d.bob) p.dy = -8 + Math.sin(sf * 0.8) * 2; }
+          else if (sf < end) {
+            p.frame = d.cycle ? d.cycle[Math.floor(sf / (d.cycleEvery || 4)) % d.cycle.length] : pick(d.active);
+            if (d.bob) p.dy = -8 + Math.sin(sf * 0.8) * 2;
+          }
           else if (d.recovery === 'tumble') {
             const k = clamp((sf - end) / d.rec, 0, 1);
             p.frame = P.jump; p.pc = H * 0.5;
@@ -377,10 +408,13 @@ class Fighter {
         if (!this.grounded) { p.frame = P.fall; break; }
         // characters with a drawn hit pose use it; otherwise tilt the guard pose back
         const drawn = P.hit !== P.idle && !(ch.hasHat && this.hatOut);
-        if (drawn) { p.frame = P.hit; p.tilt = -0.06 * k; }
+        if (drawn) { p.frame = this.hitLow && P.hitLow ? P.hitLow : P.hit; p.tilt = -0.06 * k; }
         else { p.frame = P.idle; p.tilt = -0.28 * k; }
         break;
       }
+      case 'dizzy':
+        p.frame = P.dazed || P.hit; p.tilt = Math.sin(a * 0.07) * 0.06; p.pc = this.H * 0.1;
+        break;
       case 'blockstun':
         p.frame = this.input.down ? P.crouchBlock : P.block;
         p.tilt = -0.05;
@@ -398,7 +432,8 @@ class Fighter {
         break;
       }
       case 'win':
-        p.frame = P.win; p.dy = -Math.abs(Math.sin(a * 0.12)) * 18;
+        // a drawn victory pose stands still; otherwise hop on the jump frame
+        p.frame = P.win; p.dy = P.win === P.jump ? -Math.abs(Math.sin(a * 0.12)) * 18 : 0;
         break;
     }
     p.frame = this.frameName(p.frame);
@@ -422,9 +457,11 @@ class Fighter {
     if (this.alt) filters.push('hue-rotate(150deg) saturate(1.3)');
     if (this.flash > 0 && this.flash % 2 === 1) filters.push('brightness(2.4)');
     if (this.state === 'blockstun' && this.stun > this.stunMax - 4) filters.push('brightness(1.5) saturate(0.6)');
+    if (p.tint) filters.push(p.tint);
     if (filters.length) ctx.filter = filters.join(' ');
 
     ctx.translate(0, p.dy);
+    if (p.sx != null && p.sx !== 1) ctx.scale(Math.abs(p.sx) < 0.08 ? 0.08 * Math.sign(p.sx || 1) : p.sx, 1);
     if (p.tilt) { ctx.translate(0, -p.pc); ctx.rotate(p.tilt); ctx.translate(0, p.pc); }
 
     const name = p.frame, F = this.fmeta(name), img = ASSETS[ch.id][name], s = this.fscale(name);
