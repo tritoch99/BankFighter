@@ -234,6 +234,8 @@ for name, box in LOGO_BOXES.items():
 M = 'assets/ms/'
 # the briefcase guard is drawn facing left
 Image.open(M + 'block.png').transpose(Image.FLIP_LEFT_RIGHT).save(M + 'block.png')
+# the flying knee is drawn facing left
+Image.open(M + 'jkick.png').transpose(Image.FLIP_LEFT_RIGHT).save(M + 'jkick.png')
 # jumping punch reuses the standing punch
 Image.open(M + 'punch.png').save(M + 'jpunch.png')
 

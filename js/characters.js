@@ -82,6 +82,7 @@ const CHARACTERS = {
     pose: { idle: 'guard', walk: 'walk', crouch: 'crouch', jump: 'jump', block: 'block', crouchBlock: 'crouch',
             hit: 'hit', fall: 'fall', down: 'down', win: 'victory', dazed: 'dazed' },
     moves: { punch: 'punch', cpunch: 'cpunch', kick: 'kick', sweep: 'sweep', jpunch: 'jpunch', jkick: 'jkick' },
+    frameScale: { sweep: 0.42 },        // the crouch-kick sprite was drawn much bigger
     windup: { kick: 'kneeup' },          // frame shown during a move's startup instead of the stance
     noFlip: true,                        // leaps forward instead of somersaulting
     special: 'undercut', specialName: 'UNDERCUT',
