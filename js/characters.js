@@ -66,6 +66,63 @@ const CHARACTERS = {
       'That marketshare? Fetched it.',
     ],
   },
+  ms: {
+    id: 'ms',
+    team: 'roy',
+    name: 'MS',
+    title: 'The Mortgage Specialist',
+    bank: 'ROY BANK MORTGAGE',
+    s: 1.05,
+    hasHat: false,
+    hurtW: 84, push: 40,
+    walkF: 3.2, walkB: 2.6,
+    color: '#7f9ccf',
+    ticker: 'MSPC', trailColor: '#d6e6ff',
+    portrait: ['guard', 35, 0, 70, 70],
+    pose: { idle: 'guard', walk: 'walk', crouch: 'crouch', jump: 'jump', block: 'block', crouchBlock: 'crouch',
+            hit: 'hit', fall: 'fall', down: 'down', win: 'victory', dazed: 'dazed' },
+    moves: { punch: 'punch', cpunch: 'cpunch', kick: 'kick', sweep: 'sweep', jpunch: 'jpunch', jkick: 'jkick' },
+    windup: { kick: 'kneeup' },          // frame shown during a move's startup instead of the stance
+    noFlip: true,                        // leaps forward instead of somersaulting
+    special: 'undercut', specialName: 'UNDERCUT',
+    // rising uppercut: kneel, launch straight up fist-first (invulnerable on the way up), drop back down
+    rise: { su: 5, act: 14, vy: -17, vx: 2.4, invuln: 9, land: 14, sfx: 'torpedo' },
+    quotes: [
+      'Your rate? Undercut.',
+      'Extra authority granted. To win.',
+      'Deal approved. Marketshare transferred.',
+      'I specialize in closing. You.',
+    ],
+  },
+  scotta: {
+    id: 'scotta',
+    team: 'comp',
+    name: 'SCOTTA',
+    title: 'The Polar Power Play',
+    bank: 'POLAR TRUST MORTGAGE',
+    s: 1.15,
+    hasHat: false,
+    hurtW: 96, push: 46,
+    walkF: 3.0, walkB: 2.5,
+    color: '#e8343a',
+    ticker: 'SCTA', trailColor: '#ffd0d0',
+    portrait: ['guard', 45, 0, 75, 75],
+    pose: { idle: 'guard', walk: 'walk', crouch: 'crouch', jump: 'jump', block: 'block', crouchBlock: 'cblock',
+            hit: 'hit', fall: 'fall', down: 'down', win: 'victory', dazed: 'dazed' },
+    moves: { punch: 'punch', cpunch: 'cpunch', kick: 'kick', sweep: 'sweep', jpunch: 'jpunch', jkick: 'jkick' },
+    special: 'claw', specialName: 'DOUBLE-CLAW SLASH',
+    // a short lunging double-claw swipe
+    dash: { su: 9, act: 14, rec: 16, speed: 7.5, hurtW: 170, hurtH: 210, sfx: 'whoosh',
+            startup: [{ until: 9, frame: 'crouch' }],
+            active: [{ until: 99, frame: 'claw' }],
+            recovery: 'guard' },
+    quotes: [
+      'Your rate just got clawed back.',
+      'Penalty box. Five minutes. Your marketshare stays with me.',
+      'Bear market? No. BEAR.',
+      'I don\'t hibernate. I underwrite.',
+    ],
+  },
   green: {
     id: 'green',
     team: 'comp',
@@ -139,6 +196,8 @@ const MOVES = {
   jkick:  { name: 'jkick',  su: 5, act: 14, rec: 6,  dmg: 9, hs: 19, bs: 12, push: 6, level: 'high', air: true, cash: 21_000_000 },
   hat:    { name: 'hat',    dmg: 10, hs: 20, bs: 14, push: 6, level: 'mid', chip: 1.5, special: true, cash: 42_000_000 },
   torpedo:{ name: 'torpedo',dmg: 15, hs: 0,  bs: 18, push: 8, level: 'mid', chip: 2,   special: true, knockdown: true, cash: 65_000_000 },
+  undercut:{ name: 'undercut', dmg: 13, hs: 0, bs: 16, push: 5, level: 'mid', chip: 1.5, special: true, knockdown: true, cash: 55_000_000 },
+  claw:   { name: 'claw',   dmg: 13, hs: 0,  bs: 16, push: 8, level: 'mid', chip: 1.5, special: true, knockdown: true, cash: 52_000_000 },
   pug:    { name: 'pug',    dmg: 14, hs: 0,  bs: 18, push: 9, level: 'mid', chip: 2,   special: true, knockdown: true, cash: 60_000_000 },
   slide:  { name: 'slide',  dmg: 13, hs: 0,  bs: 16, push: 8, level: 'low', chip: 2,   special: true, knockdown: true, cash: 55_000_000 },
 };
@@ -146,7 +205,15 @@ const MOVES = {
 // On-hit headlines: good news for the attacker, bad news for whoever got hit.
 const HEADLINES = {
   good: ['SUCCESSFUL CAMPAIGN!', 'LAUNCHED NEW TOOL!', 'COLLABORATION!'],
+  // fighters with their own good news use these instead
+  goodBy: {
+    ms: ['RATE SALE!', 'EXTRA AUTHORITY GRANTED', 'DEAL APPROVED'],
+  },
+  // chance a qualifying hit makes the news at all
+  chance: 0.15,
   bad: {
+    ms: ['RATE SALE ENDED', 'AUTHORITY REVOKED', 'DEAL FELL THROUGH'],
+    scotta: ['PENALTY BOX!', 'RATES HIBERNATING', 'MISSED THE NET'],
     green: ['CREATED MORTGAGE PRIME'],
     arbie: ['RATE HIKE!', 'MISSED RENEWAL', 'LOW APPRAISAL'],
     battles: ['PUG ATE THE PAPERWORK', 'RATE HOLD EXPIRED', 'CAPE CAUGHT IN DOOR'],

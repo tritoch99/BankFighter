@@ -6,14 +6,15 @@ Two teams, **Roy Bank** and **The Competition**. Against the CPU you can pick an
 CPU takes a fighter from the other team; in 2-player mode Player 1 is Roy Bank and Player 2 is
 The Competition.
 
-- **Roy Bank:** Artie (Bowler Boomerang hat throw) and Battle S (Pug Stampede: charges through on his armoured pug)
-- **The Competition:** Green Guy (Convenience Torpedo) and CIBD Penguin (Frozen Rate Slide,
-  a low belly slide that must be blocked crouching)
+- **Roy Bank:** Artie (Bowler Boomerang hat throw), Battle S (Pug Stampede: charges through on his armoured pug)
+  and MS (Undercut: a rising uppercut that beats jump-ins)
+- **The Competition:** Green Guy (Convenience Torpedo), CIBD Penguin (Frozen Rate Slide,
+  a low belly slide that must be blocked crouching) and Scotta (Double-Claw Slash, a lunging swipe)
 
 Once a match is decided it goes straight to **FINISH THEM**: the winner mashes punch / kick /
 special to fill a gauge that drains on its own and fights back. It always takes at least 4 seconds,
 with the loser shoving the gauge back near the top. Fill it for that fighter's finisher (Artie's hat
-barrage, Battle S's repeated pug charges, Green Guy's twister, the Penguin's ice block); run out of time and the loser just tips
+barrage, Battle S's repeated pug charges, MS's briefcase smash out of the arena, Green Guy's twister, Scotta's claw flurry, the Penguin's ice block); run out of time and the loser just tips
 over. Then it's either *Competition Defeated* or *Beaten by the Competition, better luck next year*.
 The mash difficulty is tuned in `FINISH` at the top of `js/finisher.js`.
 
@@ -47,7 +48,9 @@ Then open http://localhost:8765
 
 - `mascots/sheets/`: the pixel-art sprite sheets the frames are cut from (`old/` holds the previous set).
   `knockdowns.png` holds Artie's and Green Guy's hit / falling / lying poses, and `gapfill.webp`
-  the knocked-in-air, victory, dazed and Penguin hit poses (both cropped by hand in `extract.py`)
+  the knocked-in-air, victory, dazed and Penguin hit poses (both cropped by hand in `extract.py`).
+  `ms_sheet1-3.webp` are MS's poses and `scotta_sheet.webp` Scotta's, both cropped by box
+  (`MS` / `SCOTTA` in `extract.py`)
 - `assets/<character>/`: individual sprite frames (generated, don't hand-edit)
 - `js/frames.js`: generated frame metadata (size, anchor, fist/foot tips)
 - `js/characters.js`: which frame each move and state uses, move data, hit headlines
@@ -81,6 +84,7 @@ Needs Python 3 with Pillow, NumPy and SciPy.
 2. Rebuild the frames (above), then add an entry to `CHARACTERS` in `js/characters.js`:
    its `team` (`roy` or `comp`), which frame each state uses (`pose`), the attack frames
    (`moves`), and the special.
-   A travelling special like the torpedo or belly slide is just a `dash` config.
+   A travelling special like the torpedo or belly slide is just a `dash` config, and an uppercut
+   like MS's Undercut is a `rise` config.
 3. Optionally add bad-news headlines for them in `HEADLINES`, and a finisher in `FINISHERS`
    in `js/finisher.js` (otherwise they get a generic knock-away).

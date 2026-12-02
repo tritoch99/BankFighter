@@ -336,12 +336,13 @@ const Game = {
   // newsy popups: good news over the attacker, bad news over the victim
   headlines(A, D) {
     if (this.anim - (this.lastHeadline || -999) < 50) return;
+    if (Math.random() > HEADLINES.chance) return;
     this.lastHeadline = this.anim;
     const pick = a => a[Math.floor(Math.random() * a.length)];
     // stagger them: good news high over the attacker, bad news lower over the victim
     const dir = Math.sign(D.x - A.x) || 1;
     const cx = x => clamp(x, 140, W - 140);
-    this.popup(cx(A.x - dir * 40), A.y - A.H - 70, pick(HEADLINES.good), '#7dff6b', 20, 75);
+    this.popup(cx(A.x - dir * 40), A.y - A.H - 70, pick(HEADLINES.goodBy[A.ch.id] || HEADLINES.good), '#7dff6b', 20, 75);
     const bad = HEADLINES.bad[D.ch.id];
     if (bad) this.popup(cx(D.x + dir * 40), D.y - D.H - 25, pick(bad), '#ff6a5a', 20, 75);
   },
@@ -587,8 +588,12 @@ const Game = {
     ctx.globalAlpha = 1;
   },
 
-  outlined(ctx, text, x, y, size, fill, align = 'center', font = 'Impact, "Arial Black", sans-serif') {
+  outlined(ctx, text, x, y, size, fill, align = 'center', font = 'Impact, "Arial Black", sans-serif', maxW = 0) {
     ctx.font = `${size}px ${font}`;
+    if (maxW) {                                       // shrink to fit a column
+      const tw = ctx.measureText(text).width;
+      if (tw > maxW) { size *= maxW / tw; ctx.font = `${size}px ${font}`; }
+    }
     ctx.textAlign = align; ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = '#000'; ctx.lineWidth = Math.max(3, size / 7);
@@ -706,10 +711,12 @@ const Game = {
     Stage.draw(ctx, this);
     ctx.fillStyle = 'rgba(5,5,20,0.55)'; ctx.fillRect(0, 0, W, H);
     // mascots
-    this.drawFrame(ctx, 'arbie', 'guard', 120, 505 + Math.sin(this.anim * 0.05) * 3, 320);
-    this.drawFrame(ctx, 'battles', 'guard', 232, 512 + Math.sin(this.anim * 0.05 + 1) * 3, 240);
-    this.drawFrame(ctx, 'penguin', 'guard', 735, 512 + Math.sin(this.anim * 0.05 + 4) * 3, 230, true);
-    this.drawFrame(ctx, 'green', 'guard', 865, 505 + Math.sin(this.anim * 0.05 + 2) * 3, 300, true);
+    this.drawFrame(ctx, 'ms', 'guard', 60, 498 + Math.sin(this.anim * 0.05 + 3) * 3, 265);
+    this.drawFrame(ctx, 'arbie', 'guard', 150, 505 + Math.sin(this.anim * 0.05) * 3, 320);
+    this.drawFrame(ctx, 'battles', 'guard', 258, 512 + Math.sin(this.anim * 0.05 + 1) * 3, 240);
+    this.drawFrame(ctx, 'green', 'guard', 790, 505 + Math.sin(this.anim * 0.05 + 2) * 3, 280, true);
+    this.drawFrame(ctx, 'penguin', 'guard', 680, 512 + Math.sin(this.anim * 0.05 + 4) * 3, 225, true);
+    this.drawFrame(ctx, 'scotta', 'guard', 900, 510 + Math.sin(this.anim * 0.05 + 5) * 3, 250, true);
     // title
     ctx.save();
     ctx.translate(W / 2, 120);
@@ -759,12 +766,14 @@ const Game = {
       'GREEN GUY — Convenience Torpedo: head-first rocket. Ducks under hats!',
       'CIBD PENGUIN — Frozen Rate Slide: low belly slide. Block it crouching!',
       'BATTLE S — Pug Stampede: rides his armoured pug straight through you.',
+      'MS — Undercut: a rising uppercut that swats jump-ins out of the sky.',
+      'SCOTTA — Double-Claw Slash: a lunging two-pawed swipe.',
       'Win the match and it\'s FINISH THEM: mash punch / kick / special to fill the gauge!',
       'Take a flurry of hits and you\'re hit with RATE SHOCK (dizzy): mash buttons to shake it off!',
       'Combos earn multiplied cash. KO a quarter = $250M closing bonus. Esc = pause. Gamepads work.',
     ];
-    tips.forEach((t, i) => this.outlined(ctx, t, W / 2, 280 + i * 23, 15, '#ddd', 'center', 'Arial'));
-    this.outlined(ctx, 'PRESS ENTER', W / 2, 515, 18, '#ffd84a');
+    tips.forEach((t, i) => this.outlined(ctx, t, W / 2, 274 + i * 19.5, 14, '#ddd', 'center', 'Arial'));
+    this.outlined(ctx, 'PRESS ENTER', W / 2, 527, 18, '#ffd84a');
   },
 
   drawSelect(ctx) {
@@ -795,8 +804,8 @@ const Game = {
       const fr = on.some(c => s.done[c.p]) ? ch.pose.win : 'guard';
       this.drawFrame(ctx, id, fr, x + (right ? 15 : -15), y + 295 + bob, Math.min(250, w), right);
       this.outlined(ctx, ch.name, x, y + h + 20, Math.min(26, w / 9), '#fff');
-      this.outlined(ctx, ch.bank, x, y + h + 44, 14, ch.color);
-      this.outlined(ctx, `SPECIAL: ${ch.specialName}`, x, y + h + 64, 12, '#ddd', 'center', 'Arial');
+      this.outlined(ctx, ch.bank, x, y + h + 44, 14, ch.color, 'center', undefined, gap - 8);
+      this.outlined(ctx, `SPECIAL: ${ch.specialName}`, x, y + h + 64, 12, '#ddd', 'center', 'Arial', gap - 8);
       for (const c of on) {
         const col = c.p === 0 ? '#3da5ff' : '#ff5a4a', inset = c.p === 0 ? 0 : 8;
         ctx.strokeStyle = col; ctx.lineWidth = s.done[c.p] ? 6 : 3 + Math.sin(this.anim * 0.25) * 2;

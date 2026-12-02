@@ -49,6 +49,70 @@ GAPFILL = [
     ('penguin', 'dazed', 1116, 438, 1325, 716),
 ]
 
+# Sheets cut by box: poses sit close together (MS's finisher briefcase floats on its own,
+# Scotta's sheet has labels touching the poses), so each frame is every blob whose centre
+# falls inside its box, clipped to the box: (sheet, frame, x0, y0, x1, y1)
+MS = [
+    ('ms_sheet1', 'crouch', 255, 315, 445, 500),
+    ('ms_sheet1', 'uprise', 450, 110, 710, 498),
+    ('ms_sheet1', 'upeak', 715, 25, 965, 420),
+    ('ms_sheet1', 'guard', 965, 232, 1124, 503),
+    ('ms_sheet1', 'hit', 40, 505, 218, 760),
+    ('ms_sheet1', 'fall', 252, 505, 520, 724),
+    ('ms_sheet1', 'down', 575, 664, 880, 765),
+    ('ms_sheet1', 'dazed', 965, 505, 1110, 760),
+    ('ms_sheet1', 'victory', 1180, 490, 1330, 762),
+    ('ms_sheet2', 'summon', 46, 18, 211, 260),
+    ('ms_sheet2', 'case_flash', 211, 30, 346, 190),
+    ('ms_sheet2', 'caseready', 350, 18, 522, 262),
+    ('ms_sheet2', 'punch', 30, 262, 245, 505),
+    ('ms_sheet2', 'cpunch', 250, 285, 505, 505),
+    ('ms_sheet2', 'swing', 515, 180, 885, 505),
+    ('ms_sheet2', 'burst', 886, 230, 1172, 505),
+    ('ms_sheet3', 'walk', 240, 15, 395, 262),
+    ('ms_sheet3', 'kneeup', 240, 262, 400, 505),
+    ('ms_sheet3', 'kick', 690, 262, 905, 505),
+    ('ms_sheet3', 'sweep', 905, 300, 1120, 505),
+    ('ms_sheet3', 'jkick', 1130, 255, 1365, 505),
+    ('ms_sheet3', 'jump', 1170, 10, 1345, 262),
+    ('ms_sheet2', 'block', 1125, 500, 1300, 762),
+]
+
+
+SCOTTA = [('scotta_sheet', n, x0, y0, x1, y1) for n, x0, y0, x1, y1 in [
+    ('guard', 40, 0, 250, 262), ('walk', 270, 0, 450, 262), ('block', 480, 0, 690, 262),
+    ('crouch', 710, 0, 940, 262), ('cblock', 950, 0, 1140, 262), ('jump', 1150, 0, 1360, 252),
+    ('punch', 30, 262, 250, 505), ('cpunch', 250, 262, 485, 505), ('jpunch', 485, 255, 700, 505),
+    ('kick', 700, 255, 920, 505), ('sweep', 920, 262, 1145, 505), ('jkick', 1150, 250, 1360, 505),
+    ('claw', 15, 505, 305, 726), ('hit', 310, 505, 505, 735), ('fall', 495, 505, 735, 700),
+    ('down', 735, 560, 960, 722), ('dazed', 975, 505, 1125, 732), ('victory', 1145, 495, 1355, 736),
+]]
+
+
+def extract_boxed(ch, items):
+    os.makedirs(f'assets/{ch}', exist_ok=True)
+    for sheet in sorted({m[0] for m in items}):
+        rgb = np.asarray(Image.open(f'mascots/sheets/{sheet}.webp').convert('RGB')).astype(np.float32)
+        bg = np.median(np.concatenate([rgb[:4].reshape(-1, 3), rgb[-4:].reshape(-1, 3)]), axis=0)
+        d = np.sqrt(((rgb - bg) ** 2).sum(-1))
+        alpha = np.clip((d - 26) / 34, 0, 1)
+        fg = ndi.binary_opening(alpha > 0.5, iterations=1)
+        lab, n = ndi.label(ndi.binary_dilation(fg, iterations=3))
+        objs = ndi.find_objects(lab)
+        sizes = ndi.sum(fg, lab, range(1, n + 1))
+        a3 = np.maximum(alpha, 1e-3)[..., None]
+        col = np.clip((rgb - (1 - a3) * bg) / a3, 0, 255)
+        for _, name, x0, y0, x1, y1 in [m for m in items if m[0] == sheet]:
+            ids = [k + 1 for k, o in enumerate(objs) if sizes[k] > 25
+                   and x0 <= (o[1].start + o[1].stop) / 2 < x1 and y0 <= (o[0].start + o[0].stop) / 2 < y1]
+            m = np.isin(lab, ids)
+            clip = np.zeros_like(m); clip[y0:y1, x0:x1] = True; m &= clip
+            a = (alpha * m * 255).astype(np.uint8); a[a < 20] = 0
+            img = Image.fromarray(np.dstack([col.astype(np.uint8), a]), 'RGBA')
+            img = img.crop(img.getbbox())
+            img.save(f'assets/{ch}/{name}.png')
+            print(ch, name, img.size)
+
 
 def extract(ch, names):
     rgb = np.asarray(Image.open(f'mascots/sheets/{ch}_sheet.webp').convert('RGB')).astype(np.float32)
@@ -139,3 +203,7 @@ if __name__ == '__main__':
         extract(ch, names)
     extract_boxes('mascots/sheets/knockdowns.png', KNOCKDOWNS)
     extract_boxes('mascots/sheets/gapfill.webp', GAPFILL)
+    for ch, items in [('ms', MS), ('scotta', SCOTTA)]:
+        for f in os.listdir(f'assets/{ch}') if os.path.isdir(f'assets/{ch}') else []:
+            os.remove(f'assets/{ch}/{f}')
+        extract_boxed(ch, items)

@@ -39,7 +39,10 @@ class CPU {
     // anti-air
     if (!opp.grounded && opp.vy > -4 && dist < 150 && me.grounded && ['idle', 'walk', 'crouch'].includes(me.state)) {
       if (this.antiAirRoll === null) this.antiAirRoll = Math.random();
-      if (this.antiAirRoll < 0.4 * this.aggro) { inp.punch = true; this.antiAirRoll = 1; return inp; }
+      if (this.antiAirRoll < 0.4 * this.aggro) {
+        inp[me.ch.rise && this.antiAirRoll < 0.28 * this.aggro ? 'special' : 'punch'] = true;   // uppercut as anti-air
+        this.antiAirRoll = 1; return inp;
+      }
     } else if (opp.grounded) this.antiAirRoll = null;
 
     // air attack when coming down near the opponent
@@ -72,13 +75,14 @@ class CPU {
       else if (r < 0.78) plan = { type: 'jump', dir: 'fwd', len: 45 };
       else plan = { type: 'wait', len: rnd(10, 25) };
     } else if (dist > 150) {
-      if (r < 0.18 * A) plan = { type: 'press', btn: 'special', len: me.ch.special === 'hat' ? 30 : 60 };
+      if (!me.ch.rise && r < 0.18 * A) plan = { type: 'press', btn: 'special', len: me.ch.special === 'hat' ? 30 : 60 };
       else if (r < 0.58) plan = { type: 'walk', dir: 'fwd', len: rnd(10, 25) };
       else if (r < 0.74 * A) plan = { type: 'jump', dir: 'fwd', len: 45 };
       else if (r < 0.84) plan = { type: 'walk', dir: 'back', len: rnd(10, 20) };
       else plan = { type: 'wait', len: rnd(6, 18) };
     } else {
-      if (r < 0.22 * A) plan = { type: 'press', btn: 'punch', len: 16 };
+      if (me.ch.rise && r < 0.06 * A) plan = { type: 'press', btn: 'special', len: 50 };
+      else if (r < 0.22 * A) plan = { type: 'press', btn: 'punch', len: 16 };
       else if (r < 0.42 * A) plan = { type: 'press', btn: 'kick', len: 24 };
       else if (r < 0.54 * A) plan = { type: 'press', btn: 'kick', down: true, len: 32 };
       else if (r < 0.62 * A) plan = { type: 'press', btn: 'punch', down: true, len: 16 };

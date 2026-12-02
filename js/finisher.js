@@ -321,6 +321,39 @@ class IceShard {
   }
 }
 
+// MS's briefcase popping into existence in a flash
+class CaseFlash {
+  constructor(x, y) { Object.assign(this, { x, y, t: 0 }); }
+  update() { this.t++; return this.t < 34; }
+  draw(ctx) {
+    const F = FRAMES.ms.case_flash, img = ASSETS.ms.case_flash;
+    const k = Math.min(1, this.t / 6), s = 0.9 * (0.4 + 0.6 * k) * (1 + Math.sin(this.t * 0.6) * 0.04);
+    ctx.save(); ctx.globalAlpha = this.t > 26 ? (34 - this.t) / 8 : 1;
+    ctx.drawImage(img, this.x - F.w * s / 2, this.y - F.h * s / 2, F.w * s, F.h * s);
+    ctx.restore();
+  }
+}
+
+// cash and paperwork bursting out of the briefcase
+class MoneyBill {
+  constructor(x, y, d) {
+    const paper = Math.random() < 0.3;
+    Object.assign(this, { x, y, d, paper, vx: d * (2 + Math.random() * 9), vy: -3 - Math.random() * 8,
+      t: 0, r: Math.random() * 6, spin: (Math.random() - 0.5) * 0.4 });
+  }
+  update() {
+    this.t++; this.x += this.vx; this.y += this.vy; this.vy += 0.22; this.vx *= 0.985; this.r += this.spin;
+    return this.t < 90 && this.y < GROUND + 30;
+  }
+  draw(ctx) {
+    ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.r);
+    ctx.fillStyle = this.paper ? '#f4f1e6' : '#7fd36a'; ctx.strokeStyle = this.paper ? '#9a9a90' : '#2f6b25'; ctx.lineWidth = 1.5;
+    ctx.fillRect(-10, -5, 20, 10); ctx.strokeRect(-10, -5, 20, 10);
+    if (!this.paper) { ctx.fillStyle = '#2f6b25'; ctx.font = 'bold 8px Arial'; ctx.textAlign = 'center'; ctx.fillText('$', 0, 3); }
+    ctx.restore();
+  }
+}
+
 // Each finisher gets (F, t) every frame and returns true when it's done.
 const FINISHERS = {
   // Artie: a barrage of bowler hats, then one giant hat sends them flying
@@ -440,6 +473,73 @@ const FINISHERS = {
     if (e === 0) { w.facing = F.dir; w.x = W / 2 - F.dir * 150; }
     if (e < 20) w.scriptPose = { frame: 'charge2' }; else F.winPose();
     return e > 120;
+  },
+
+  // MS: conjures his briefcase, winds up, and smashes them clean out of the arena
+  ms(F, t) {
+    const w = F.w, l = F.l, d = F.dir, g = F.game;
+    if (t < 36) {                                     // stride up to them
+      const target = l.x - d * (l.ch.hurtW * 0.8 + 50);
+      if ((target - w.x) * d > 0) { w.x += d * 5; w.scriptPose = { frame: 'guard', dy: -Math.abs(Math.sin(t * 0.35)) * 2 }; }
+      else w.scriptPose = { frame: 'guard' };
+      return false;
+    }
+    if (t < 72) {                                     // snap: briefcase appears
+      w.scriptPose = { frame: 'summon' };
+      if (t === 40) {
+        F.fx.push(new CaseFlash(w.x + d * 95, w.y - w.H * 0.62));
+        SFX.play('kaching');
+        g.popup(w.x, w.y - w.H - 40, 'EXTRA AUTHORITY GRANTED!', '#7dff6b', 22, 60);
+      }
+      return false;
+    }
+    if (t < 92) { w.scriptPose = { frame: 'caseready' }; return false; }
+    if (t < 112) {                                    // big overhead wind-up
+      w.scriptPose = { frame: 'swing' };
+      if (t === 96) SFX.play('whoosh');
+      return false;
+    }
+    if (t === 112) {
+      F.hitLoser(0, true);
+      F.launch(d * 21, -9, d * 0.32, 0.22);           // straight out of the arena
+      for (let i = 0; i < 26; i++) F.fx.push(new MoneyBill(l.x - d * 30, l.y - l.H * 0.55, d));
+      SFX.play('heavy');
+      g.popup(l.x, 200, 'DEAL CLOSED!', '#7dff6b', 34, 100);
+    }
+    if (t < 150) w.scriptPose = { frame: 'burst' };
+    else F.winPose();
+    return t > 270;
+  },
+
+  // Scotta: a flurry of claw swipes, then one big slash knocks them out of the arena
+  scotta(F, t) {
+    const w = F.w, l = F.l, d = F.dir, g = F.game;
+    if (t < 30) {                                     // lumber up to them
+      const target = l.x - d * (l.ch.hurtW * 0.8 + 40);
+      if ((target - w.x) * d > 0) { w.x += d * 5; w.scriptPose = { frame: Math.floor(t / 7) % 2 ? 'walk' : 'guard' }; }
+      else w.scriptPose = { frame: 'guard' };
+      return false;
+    }
+    const SWIPES = 4, GAP = 16, k = t - 30, n = Math.floor(k / GAP);
+    if (n < SWIPES) {
+      const pt = k % GAP;
+      w.scriptPose = { frame: pt < 9 ? (n % 2 ? 'punch' : 'claw') : 'guard' };
+      if (pt === 2) {
+        F.hitLoser(10, false); SFX.play('whoosh');
+        g.popup(l.x, l.y - l.H - 20, ['SLASH!', 'RATES CUT!', 'CLAWBACK!', 'SWIPE!'][n], '#ffd0d0', 24, 36);
+      }
+      return false;
+    }
+    const e = k - SWIPES * GAP;
+    if (e < 14) { w.scriptPose = { frame: 'crouch' }; return false; }    // wind up the big one
+    if (e === 14) {
+      F.hitLoser(0, true);
+      F.launch(d * 20, -10, d * 0.3, 0.24);           // out of the arena
+      g.popup(l.x, 200, 'MAULED BY THE MARKET!', '#ff6a5a', 30, 100);
+      SFX.play('heavy');
+    }
+    if (e < 50) w.scriptPose = { frame: 'claw' }; else F.winPose();
+    return e > 170;
   },
 
   // anyone without their own finisher: a big hit that launches them away

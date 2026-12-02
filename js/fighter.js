@@ -139,6 +139,10 @@ class Fighter {
       this.state = 'idle'; this.move = null; this.vx = 0; this.t = 0;
       SFX.play('land');
       this.game.dust(this.x, GROUND);
+    } else if (this.state === 'special' && this.ch.rise && this.sf > this.ch.rise.su) {
+      this.riseLanded = this.sf; this.vx = 0;
+      SFX.play('land');
+      this.game.dust(this.x, GROUND);
     } else if (this.state === 'hitstun' || this.state === 'blockstun') {
       this.vx *= 0.5;
     } else if ((this.state === 'knockdown' || this.state === 'ko') && this.kd === 'fall') {
@@ -190,6 +194,7 @@ class Fighter {
     if (this.hitDone) return false;
     if (this.state === 'attack') return this.mf >= this.move.su && this.mf < this.move.su + this.move.act;
     if (this.state === 'special' && this.ch.dash) return this.dashActive();
+    if (this.state === 'special' && this.ch.rise) return this.riseActive();
     return false;
   }
 
@@ -199,7 +204,7 @@ class Fighter {
   startSpecial() {
     if (this.ch.special === 'hat' && this.hatOut) return false;
     this.state = 'special'; this.sf = 0; this.hitDone = false; this.vx = 0;
-    this.move = null;
+    this.move = null; this.riseLanded = null;
     this.game.flashText(this.ch.specialName, this);
     return true;
   }
@@ -228,8 +233,27 @@ class Fighter {
         this.vx *= 0.85;
       }
       if (this.sf >= end + d.rec) { this.state = 'idle'; this.vx = 0; }
+    } else if (this.ch.rise) {
+      // rising uppercut: kneel, launch up, fall, short landing lag
+      const r = this.ch.rise;
+      if (this.sf < r.su) this.vx = 0;
+      if (this.sf === r.su) {
+        this.vy = r.vy; this.vx = r.vx * this.facing; this.y = Math.min(this.y, GROUND - 1);
+        this.invuln = r.invuln; this.riseLanded = null;
+        SFX.play(r.sfx);
+      }
+      if (this.sf > r.su && this.riseLanded == null) {
+        this.vx *= 0.97;
+        if (this.vy < 0 && this.anim % 2 === 0) this.game.trail(this);
+      }
+      if (this.riseLanded != null) {
+        this.vx = 0;
+        if (this.sf - this.riseLanded >= r.land) { this.state = 'idle'; this.riseLanded = null; }
+      }
     }
   }
+
+  riseActive() { const r = this.ch.rise; return this.sf >= r.su && this.sf < r.su + r.act; }
 
   dashActive() { const d = this.ch.dash; return this.sf >= d.su && this.sf < d.su + d.act; }
 
@@ -332,6 +356,13 @@ class Fighter {
     if (!this.moveActive()) return [];
     const p = this.pose;
     const [tx, ty] = this.frameTip(p.frame);
+    if (this.state === 'special' && this.ch.rise) {                            // uppercut: rising fist + forearm
+      const H = this.H;
+      return [[H * 0.12, -H * 1.12, 34], [H * 0.18, -H * 0.82, 30], [H * 0.2, -H * 0.5, 26]].map(([lx, ly, r]) => {
+        const [wx, wy] = this.localToWorld(lx, ly);
+        return { x: wx, y: wy, r };
+      });
+    }
     const pts = this.state === 'special'
       ? [[tx - 20, ty, 32], [tx - 90, ty, 38]]                                   // dash: nose + body
       : [[tx - 6, ty, 22], [lerp(tx, 0, 0.35), lerp(ty, -this.H * 0.55, 0.35), 18]];
@@ -370,7 +401,7 @@ class Fighter {
         break;
       case 'jump':
         p.frame = P.jump;
-        if (this.jumpDir !== 0) {
+        if (this.jumpDir !== 0 && !ch.noFlip) {
           const air = Math.abs(2 * JUMP_V / GRAV);
           const k = clamp(this.t / air, 0, 1);
           if (k < 0.92) { p.tilt = k / 0.92 * Math.PI * 2 * this.jumpDir; p.pc = H * 0.5; }
@@ -379,7 +410,8 @@ class Fighter {
       case 'attack': {
         const m = this.move, e = ext(m);
         const base = m.air ? P.jump : m.crouch ? P.crouch : P.idle;
-        p.frame = this.mf >= m.su / 2 && e > 0.35 ? ch.moves[m.name] : base;
+        const wind = ch.windup && ch.windup[m.name];
+        p.frame = this.mf >= m.su / 2 && e > 0.35 ? ch.moves[m.name] : wind && this.mf < m.su ? wind : base;
         break;
       }
       case 'special':
@@ -387,6 +419,11 @@ class Fighter {
           if (this.sf < 14) p.frame = P.windup;
           else if (this.sf < 14 + 12) p.frame = P.throw;
           else p.frame = P.idle;
+        } else if (ch.rise) {
+          const r = ch.rise;
+          if (this.sf < r.su || this.riseLanded != null) p.frame = P.crouch;
+          else if (this.vy < 0 && this.sf < r.su + r.act) p.frame = 'uprise';
+          else p.frame = 'upeak';
         } else if (ch.dash) {
           const d = ch.dash, sf = this.sf, end = d.su + d.act;
           const pick = list => (list.find(e => sf < e.until) || list[list.length - 1]).frame;

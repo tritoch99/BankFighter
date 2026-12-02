@@ -230,16 +230,28 @@ def paint_out(a, box):
 for name, box in LOGO_BOXES.items():
     save(paint_out(load(G + name + '.png'), box), G + name + '.png')
 
+# ------------------------------------------------------------------ MS
+M = 'assets/ms/'
+# the briefcase guard is drawn facing left
+Image.open(M + 'block.png').transpose(Image.FLIP_LEFT_RIGHT).save(M + 'block.png')
+# jumping punch reuses the standing punch
+Image.open(M + 'punch.png').save(M + 'jpunch.png')
+
+# ------------------------------------------------------------------ Scotta
+S = 'assets/scotta/'
+# lying pose is drawn head-right; knocked-down poses fall backwards (head on the left)
+Image.open(S + 'down.png').transpose(Image.FLIP_LEFT_RIGHT).save(S + 'down.png')
+
 # ------------------------------------------------------------------ metadata
-AIR = {'jump', 'jpunch', 'jkick', 'torpedo', 'launch'}
+AIR = {'jump', 'jpunch', 'jkick', 'torpedo', 'launch', 'uprise', 'upeak'}
 meta = {}
-for ch, d in [('arbie', A), ('green', G), ('penguin', P), ('battles', 'assets/battles/')]:
+for ch, d in [('arbie', A), ('green', G), ('penguin', P), ('battles', 'assets/battles/'), ('ms', M), ('scotta', S)]:
     meta[ch] = {}
     for p in sorted(glob.glob(d + '*.png')):
         n = os.path.basename(p)[:-4]
         a = load(p); al = a[..., 3] > 40; h, w = al.shape
         e = dict(w=w, h=h)
-        if n.startswith('hat'):
+        if n.startswith('hat') or n == 'case_flash':
             e['ax'] = w / 2; meta[ch][n] = e; continue
         base = n.replace('_nohat', '')
         # anchor: median x of the torso band (robust to an extended arm/leg)
