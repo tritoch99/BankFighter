@@ -3,13 +3,14 @@
 // winner's finisher plays; run out of time and the loser just tips over.
 
 const FINISH = {
-  startFill: 45,      // % of the gauge already filled when mashing starts
-  perPress: 9,        // % added per punch / kick / special press
-  drainPresses: 5,    // the gauge drains as fast as 5 presses per second would fill it
-  minSeconds: 4,      // it can't be finished sooner than this, however fast they mash
+  startFill: 55,      // % of the gauge already filled when mashing starts
+  perPress: 10,       // % added per punch / kick / special press
+  drainPresses: 2,    // the gauge drains as fast as 2 presses per second would fill it
+  minSeconds: 3,      // it can't be finished sooner than this, however fast they mash
   seconds: 8,         // time allowed to fill the gauge
   surgeMult: 1.25,     // while the loser fights back, the drain is this much faster
   surgeLen: 20,       // length of each fight-back surge, in frames
+  // (the money for completing it is BONUS.finish in game.js)
   shoveMin: 6,        // near the top, the loser occasionally shoves the gauge back by
   shoveMax: 12,       //   this many % in one go
   shoveRate: 0.007,   // chance per frame of a shove while the gauge is near the top
@@ -132,6 +133,9 @@ const Finisher = {
     if (this.fill >= 100 && this.t >= minF) {
       this.routine = FINISHERS[w.ch.id] || FINISHERS.generic;
       this.go('perform');
+      w.cash += BONUS.finish; w.bonusLog.push(['FINISH THEM', BONUS.finish]);
+      g.popup(W / 2, 120, `FINISH BONUS +${fmtShort(BONUS.finish)}`, '#7dff6b', 30, 100);
+      SFX.play('kaching');
       g.shake(8); SFX.play('special');
     } else if (this.t >= FINISH.seconds * 60) {
       this.go('fail');

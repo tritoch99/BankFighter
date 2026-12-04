@@ -16,6 +16,7 @@ class Fighter {
     this.side = side;
     this.alt = alt;          // mirror-match palette swap
     this.cash = 0;
+    this.bonusLog = [];      // match-end bonuses, listed on the results screen
     this.wins = 0;
     this.reset();
   }

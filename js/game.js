@@ -2,6 +2,12 @@ const W = 960, H = 540, RS = 2;   // logical size, render scale
 const ASSETS = {};
 const ROUNDS_TO_WIN = 2;
 const ROUND_TIME = 99;
+// Bonus money. Per quarter won: KO, time left, marketshare (health) kept, perfect.
+// Per match: a 2-0 clean sweep, and completing FINISH THEM.
+const BONUS = {
+  ko: 250_000_000, perSecond: 2_500_000, perHealth: 5_000_000, perfect: 250_000_000,
+  sweep: 500_000_000, finish: 300_000_000,
+};
 
 const fmtCash = n => '$' + Math.round(n).toLocaleString('en-US');
 const fmtShort = n => n >= 1e9 ? '$' + (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? '$' + (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + 'M' : '$' + Math.round(n / 1e3) + 'K';
@@ -239,9 +245,11 @@ const Game = {
         if (this.matchPoint) {
           // match decided: bank the round bonuses quietly and go straight to FINISH THEM
           if (this.t >= 75) {
-            const w = this.roundWinner;
-            for (const [, amt] of this.roundBonuses(w)) w.cash += amt;
+            const w = this.roundWinner, l = this.opponentOf(w);
+            const q = this.roundBonuses(w).reduce((s, [, amt]) => s + amt, 0);
+            w.cash += q; w.bonusLog.push(['FINAL QUARTER', q]);
             w.wins++;
+            if (l.wins === 0) { w.cash += BONUS.sweep; w.bonusLog.push(['CLEAN SWEEP', BONUS.sweep]); }
             Finisher.start(this, w, this.opponentOf(w));
           }
         } else if (this.t >= 170) this.beginTally();
@@ -371,8 +379,8 @@ const Game = {
     const dir = Math.sign(D.x - A.x) || 1;
     const cx = x => clamp(x, 140, W - 140);
     this.popup(cx(A.x - dir * 40), A.y - A.H - 70, pick(HEADLINES.goodBy[A.ch.id] || HEADLINES.good), '#7dff6b', 20, 75);
-    const bad = HEADLINES.bad[D.ch.id];
-    if (bad) this.popup(cx(D.x + dir * 40), D.y - D.H - 25, pick(bad), '#ff6a5a', 20, 75);
+    const bad = [...HEADLINES.badAll, ...(HEADLINES.bad[D.ch.id] || [])];
+    this.popup(cx(D.x + dir * 40), D.y - D.H - 25, pick(bad), '#ff6a5a', 20, 75);
   },
 
   onKO(A, D) {
@@ -415,9 +423,11 @@ const Game = {
   roundBonuses(w) {
     const items = [];
     if (!w) return items;
-    if (this.roundReason === 'ko') items.push(['CLOSING BONUS', 250_000_000]);
-    items.push(['EARLY CLOSE BONUS', Math.ceil(this.timer / 60) * 2_500_000]);
-    if (w.hp >= 100) items.push(['PERFECT QUARTER', 500_000_000]);
+    if (this.roundReason === 'ko') items.push(['CLOSING BONUS', BONUS.ko]);
+    items.push(['EARLY CLOSE BONUS', Math.ceil(this.timer / 60) * BONUS.perSecond]);
+    const kept = Math.round(clamp(w.hp, 0, 100));
+    if (kept > 0) items.push([`MARKETSHARE KEPT ${kept}%`, kept * BONUS.perHealth]);
+    if (w.hp >= 100) items.push(['PERFECT QUARTER', BONUS.perfect]);
     return items;
   },
 
@@ -807,7 +817,7 @@ const Game = {
       'SCOTTA — Double-Claw Slash: a lunging two-pawed swipe.',
       'Win the match and it\'s FINISH THEM: mash punch / kick / special to fill the gauge!',
       'Take a flurry of hits and you\'re hit with RATE SHOCK (dizzy): mash buttons to shake it off!',
-      'Combos earn multiplied cash. KO a quarter = $250M closing bonus. Esc = pause. Gamepads work.',
+      'Combos pay more. Bonuses: KO, time left, marketshare kept, 2-0 sweep, Finish Them. Esc = pause.',
     ];
     tips.forEach((t, i) => this.outlined(ctx, t, W / 2, 274 + i * 19.5, 14, '#ddd', 'center', 'Arial'));
     this.outlined(ctx, 'PRESS ENTER', W / 2, 527, 18, '#ffd84a');
@@ -893,10 +903,16 @@ const Game = {
       this.outlined(ctx, `${who} ${f.ch.name}`, 450, yy, 24, f === r.w ? '#7dff6b' : '#ccc', 'left');
       this.outlined(ctx, fmtCash(f.cash), 860, yy, 24, '#ffd84a', 'right', '"Courier New", monospace');
     };
-    this.outlined(ctx, 'FUNDED MORTGAGE VOLUME', 640, 290, 22, '#8fd0ff');
-    row(a, 330); row(b, 368);
-    if (r.record) this.outlined(ctx, '★ NEW HIGH SCORE! ★', 640, 420, 28, '#ff5af0');
-    if (r.t > 60 && Math.floor(this.anim / 30) % 2) this.outlined(ctx, 'PRESS ENTER', 640, 480, 20, '#fff');
+    this.outlined(ctx, 'FUNDED MORTGAGE VOLUME', 640, 286, 22, '#8fd0ff');
+    row(a, 322); row(b, 356);
+    // the winner's end-of-match bonuses (banked without a tally screen)
+    r.w.bonusLog.forEach(([k, v], i) => {
+      const yy = 386 + i * 21;
+      this.outlined(ctx, `+ ${k}`, 470, yy, 17, '#7dff6b', 'left');
+      this.outlined(ctx, fmtCash(v), 860, yy, 17, '#7dff6b', 'right', '"Courier New", monospace');
+    });
+    if (r.record) this.outlined(ctx, '★ NEW HIGH SCORE! ★', 640, 460, 24, '#ff5af0');
+    if (r.t > 60 && Math.floor(this.anim / 30) % 2) this.outlined(ctx, 'PRESS ENTER', 640, 496, 20, '#fff');
   },
 
   wrap(ctx, text, x, y, maxW, lh) {

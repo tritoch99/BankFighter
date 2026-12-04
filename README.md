@@ -12,12 +12,26 @@ The Competition.
   a low belly slide that must be blocked crouching) and Scotta (Double-Claw Slash, a lunging swipe)
 
 Once a match is decided it goes straight to **FINISH THEM**: the winner mashes punch / kick /
-special to fill a gauge that drains on its own and fights back. It always takes at least 4 seconds,
+special to fill a gauge that drains on its own and fights back. About 3 presses a second does it, but it always takes at least 3 seconds,
 with the loser shoving the gauge back near the top. Fill it for that fighter's finisher (Artie's hat
 barrage, Battle S's repeated pug charges, MS's briefcase smash out of the arena, Green Guy's twister, Scotta's claw flurry, the Penguin's ice block); run out of time and the loser just tips
 over. Then it's either *Competition Defeated* or *The Competition Wins*, plus *better luck next year*
 if a player (not the CPU) lost.
 The mash difficulty is tuned in `FINISH` at the top of `js/finisher.js`.
+
+## Scoring
+
+The score is the mortgage volume (dollars) your fighter funds:
+
+- **Every clean hit** pays cash (blocked hits pay nothing); specials pay the most. In a combo each
+  extra hit pays 50% more than the base (2nd hit 1.5x, 3rd 2x, ...).
+- **Each quarter you win:** $250M closing bonus for a KO, $2.5M per second left on the clock,
+  $5M per point of marketshare (health) you kept, and another $250M for a perfect quarter.
+- **Winning the match:** $500M clean-sweep bonus for a 2-0 win, and $300M for completing
+  FINISH THEM. The results screen lists the winner's match-end bonuses.
+
+All of these are in `BONUS` at the top of `js/game.js`; per-move cash is in `MOVES` in
+`js/characters.js`.
 
 ## Tournament
 

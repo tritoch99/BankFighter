@@ -212,12 +212,10 @@ const HEADLINES = {
   },
   // chance a qualifying hit makes the news at all
   chance: 0.15,
+  // everybody's bad news, plus a few lines unique to some fighters
+  badAll: ['VOLATILE MARKETS!', 'LTFP CHANGE', 'DELINQUENCY INCREASES', 'MORE RTAS', 'RED TAPE'],
   bad: {
-    ms: ['RATE SALE ENDED', 'AUTHORITY REVOKED', 'DEAL FELL THROUGH'],
-    scotta: ['PENALTY BOX!', 'RATES HIBERNATING', 'MISSED THE NET'],
+    battles: ['PUG ATE THE PAPERWORK'],
     green: ['CREATED MORTGAGE PRIME'],
-    arbie: ['RATE HIKE!', 'MISSED RENEWAL', 'LOW APPRAISAL'],
-    battles: ['PUG ATE THE PAPERWORK', 'RATE HOLD EXPIRED', 'CAPE CAUGHT IN DOOR'],
-    penguin: ['RATES FROZEN!', 'COLD CALL FLOPPED', 'SKATING ON THIN ICE'],
   },
 };
