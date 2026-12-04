@@ -9,6 +9,7 @@ const KEYMAPS = {
 const Input = {
   held: new Set(),
   pressed: new Set(),   // keys pressed since last logic frame
+  typed: [],            // e.key values since last logic frame (for typing names)
   padPrev: [{}, {}],
   padNow: [{}, {}],
 
@@ -16,6 +17,7 @@ const Input = {
     window.addEventListener('keydown', e => {
       SFX.init();
       if (!e.repeat) this.pressed.add(e.code);
+      if (!e.repeat || e.key === 'Backspace') this.typed.push(e.key);
       this.held.add(e.code);
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Slash'].includes(e.code)) e.preventDefault();
     });
@@ -82,5 +84,5 @@ const Input = {
     return out;
   },
 
-  endFrame() { this.pressed.clear(); },
+  endFrame() { this.pressed.clear(); this.typed.length = 0; },
 };

@@ -61,7 +61,7 @@ const Stage = {
       g.fillStyle = '#111'; g.fillRect(x + w / 2 - 1, top - 30, 2, 30);
       g.fillStyle = '#f33'; g.beginPath(); g.arc(x + w / 2, top - 30, 3, 0, Math.PI * 2); g.fill();
     };
-    tower(70, 150, 360, '#1d3f7a', '#0e2147', 'ROYAL BANCSTER', '#6fb0ff');
+    tower(70, 150, 360, '#1d3f7a', '#0e2147', 'ROY BANK', '#6fb0ff');
     tower(380, 110, 260, '#2a2a40', '#15152a', 'MORTGAGE CENTRE', '#ffd36f');
     tower(720, 160, 340, '#1f6b2c', '#0d3a15', 'GREENBACK BANK', '#7dff6b');
 

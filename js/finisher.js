@@ -140,10 +140,13 @@ const Finisher = {
 
   announce() {
     const g = this.game, roy = this.w.ch.team === 'roy';
-    if (roy) g.showBig('COMPETITION DEFEATED', 200, '#ffd84a', `${TEAMS.roy.name} WINS THE YEAR`);
-    else g.showBig('BEATEN BY THE COMPETITION', 200, '#ff5a4a', 'BETTER LUCK NEXT YEAR');
-    SFX.say(roy ? 'Competition defeated!' : 'Beaten by the competition. Better luck next year.', 0.5, 0.9);
-    SFX.play(roy ? 'kaching' : 'ko');
+    const humanLost = g.isHuman(this.l), humanWon = g.isHuman(this.w);
+    const head = roy ? 'COMPETITION DEFEATED' : 'THE COMPETITION WINS';
+    // "better luck next year" only when a player (not the CPU) lost
+    const sub = humanLost ? 'BETTER LUCK NEXT YEAR' : roy ? `${TEAMS.roy.name} WINS THE YEAR` : `${this.w.ch.name} TAKES THE YEAR`;
+    g.showBig(head, 200, humanWon ? '#ffd84a' : '#ff5a4a', sub);
+    SFX.say((roy ? 'Competition defeated!' : 'The competition wins!') + (humanLost ? ' Better luck next year.' : ''), 0.5, 0.9);
+    SFX.play(humanWon ? 'kaching' : 'ko');
     Stage.excite = 1;
   },
 

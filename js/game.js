@@ -14,7 +14,7 @@ function circleRect(c, r) {
 const Game = {
   canvas: null, ctx: null,
   scene: 'loading', anim: 0, t: 0,
-  mode: '1p', cpuLevel: 1, menuIdx: 0,
+  mode: '1p', cpuLevel: 1, menuIdx: 0, tourney: false,
   fighters: null, cpus: [null, null], projectiles: [], particles: [],
   shakeAmt: 0, paused: false, debug: false,
   sel: null, phase: null, round: 1, timer: 0, tally: null, result: null,
@@ -94,25 +94,30 @@ const Game = {
       case 'select': this.updateSelect(); break;
       case 'fight': this.updateFight(); break;
       case 'results': this.updateResults(); break;
+      case 'board': Tournament.updateBoard(this); break;
+      case 'entry': Tournament.updateEntry(this); break;
+      case 'controls': Tournament.updateControls(this); break;
     }
   },
 
   updateTitle() {
     const m = Input.menu('any');
-    const items = 4;
+    const items = 5;   // 1P, 2P, TOURNAMENT, CPU level, HOW TO PLAY
     if (m.up) { this.menuIdx = (this.menuIdx + items - 1) % items; SFX.play('select'); }
     if (m.down) { this.menuIdx = (this.menuIdx + 1) % items; SFX.play('select'); }
-    if (this.menuIdx === 2 && (m.left || m.right)) {
+    if (this.menuIdx === 3 && (m.left || m.right)) {
       this.cpuLevel = (this.cpuLevel + (m.right ? 1 : 2)) % 3; SFX.play('select');
     }
     if (m.ok) {
       SFX.play('confirm');
       if (this.menuIdx === 0 || this.menuIdx === 1) {
-        this.mode = this.menuIdx === 0 ? '1p' : '2p';
+        this.mode = this.menuIdx === 0 ? '1p' : '2p'; this.tourney = false;
         this.sel = { pick: [0, 0], done: [false, false], t: 0, cpuId: null };
         this.scene = 'select';
-        SFX.say('Choose your lender');
+        SFX.say('Choose your champion');
       } else if (this.menuIdx === 2) {
+        Tournament.open(this);
+      } else if (this.menuIdx === 3) {
         this.cpuLevel = (this.cpuLevel + 1) % 3;
       } else this.scene = 'howto';
     }
@@ -126,6 +131,7 @@ const Game = {
     if (this.mode === '1p') return side === 0 ? this.rosterOrder() : [];
     return this.teamIds(side === 0 ? 'roy' : 'comp');
   },
+  rivalsOf(id) { return this.teamIds(CHARACTERS[id].team === 'roy' ? 'comp' : 'roy'); },
   selected(side) {
     if (this.mode === '1p' && side === 1) return this.sel.cpuId;
     const pool = this.pickPool(side); return pool[this.sel.pick[side] % pool.length];
@@ -137,15 +143,29 @@ const Game = {
       if (this.mode === '1p' && p === 1) continue;
       const pool = this.pickPool(p);
       const m = Input.menu(this.mode === '1p' ? 'any' : p === 0 ? 'p1' : 'p2');
-      if (p === 0 && m.back && !s.done[0]) { this.scene = 'title'; return; }
+      if (p === 0 && m.back && !s.done[0]) { this.scene = this.tourney ? 'board' : 'title'; return; }
+      if (p === 0 && this.tourney && s.done[0]) {       // tournament: then pick the opponent, or RANDOM
+        const rivals = this.rivalsOf(this.selected(0)), n = rivals.length + 1;
+        if (s.done[1]) { if (m.back) { s.done[1] = false; SFX.play('select'); } continue; }
+        if (m.back) { s.done[0] = false; SFX.play('select'); continue; }
+        if (m.left) { s.opp = (s.opp + n - 1) % n; SFX.play('select'); }
+        if (m.right) { s.opp = (s.opp + 1) % n; SFX.play('select'); }
+        if (m.ok) {
+          s.oppRandom = s.opp === rivals.length;
+          s.cpuId = s.oppRandom ? rivals[Math.floor(Math.random() * rivals.length)] : rivals[s.opp];
+          s.done[1] = true; SFX.play('confirm');
+          SFX.say(s.oppRandom ? `random opponent. ${CHARACTERS[s.cpuId].name.toLowerCase()}` : CHARACTERS[s.cpuId].name.toLowerCase());
+        }
+        continue;
+      }
       if (s.done[p]) { if (m.back) { s.done[p] = false; if (this.mode === '1p') s.done[1] = false; SFX.play('select'); } continue; }
       if (m.left) { s.pick[p] = (s.pick[p] + pool.length - 1) % pool.length; SFX.play('select'); }
       if (m.right) { s.pick[p] = (s.pick[p] + 1) % pool.length; SFX.play('select'); }
       if (m.ok) {
         s.done[p] = true; SFX.play('confirm'); SFX.say(CHARACTERS[this.selected(p)].name.toLowerCase());
-        if (this.mode === '1p') {                 // CPU takes someone from the other team
-          const mine = CHARACTERS[this.selected(0)].team;
-          const rivals = this.teamIds(mine === 'roy' ? 'comp' : 'roy');
+        if (this.tourney) s.opp = 0;             // next: choose the opponent
+        else if (this.mode === '1p') {            // CPU takes someone from the other team
+          const rivals = this.rivalsOf(this.selected(0));
           s.cpuId = rivals[Math.floor(Math.random() * rivals.length)];
           s.done[1] = true;
         }
@@ -153,13 +173,17 @@ const Game = {
     }
     if (s.done[0] && s.done[1]) {
       s.go = (s.go || 0) + 1;
-      if (s.go > 50) this.startMatch(this.selected(0), this.selected(1));
+      if (s.go > 50) {
+        if (this.tourney) Tournament.showControls(this, this.selected(0), this.selected(1));
+        else this.startMatch(this.selected(0), this.selected(1));
+      }
     } else s.go = 0;
   },
 
   startMatch(c1, c2) {
     this.fighters = [new Fighter(this, c1, 0, false), new Fighter(this, c2, 1, c1 === c2)];
-    this.cpus = [null, this.mode === '1p' ? new CPU(this.fighters[1], this.fighters[0], this.cpuLevel) : null];
+    const level = this.tourney ? TOURNEY.cpuLevel : this.cpuLevel;   // tournaments are always on normal
+    this.cpus = [null, this.mode === '1p' ? new CPU(this.fighters[1], this.fighters[0], level) : null];
     this.round = 1;
     this.scene = 'fight';
     this.startRound();
@@ -184,7 +208,11 @@ const Game = {
       this.paused = !this.paused; SFX.play('select');
     }
     if (this.paused) {
-      if (Input.anyPressed(['KeyQ', 'Backspace'])) { this.paused = false; this.scene = 'title'; }
+      if (Input.anyPressed(['KeyQ', 'Backspace'])) {
+        this.paused = false;
+        if (this.tourney) { Tournament.missed = null; Tournament.last = -1; this.scene = 'board'; }   // forfeit: no score
+        else this.scene = 'title';
+      }
       return;
     }
     this.t++;
@@ -360,7 +388,7 @@ const Game = {
       this.showBig(`${A.ch.name} WINS QUARTER`, 140, A.ch.color, `${D.ch.name}: QUARTER LOST`);
       SFX.say(`${A.ch.name.toLowerCase()} wins quarter!`, 0.5, 0.9);
     } else {
-      this.showBig('QUARTER LOST', 140, '#ff4a3d', 'BOTH LENDERS WENT UNDER');
+      this.showBig('QUARTER LOST', 140, '#ff4a3d', 'BOTH BANKERS WENT UNDER');
       SFX.say('Quarter lost!', 0.5, 0.9);
     }
     this.popup(D.x, D.y - D.H - 20, 'QUARTER LOST', '#ff5a4a', 26, 120);
@@ -426,6 +454,9 @@ const Game = {
     }
   },
 
+  // was this fighter played by a person (not the CPU)?
+  isHuman(f) { return !this.cpus[f.side]; },
+
   matchWinner() {
     const [a, b] = this.fighters;
     return a.wins > b.wins ? a : b.wins > a.wins ? b : a.cash >= b.cash ? a : b;
@@ -447,7 +478,10 @@ const Game = {
   updateResults() {
     this.result.t++;
     const m = Input.menu('any');
-    if (this.result.t > 60 && m.ok) { this.scene = 'title'; SFX.play('confirm'); if (window.speechSynthesis) speechSynthesis.cancel(); }
+    if (this.result.t > 60 && m.ok) {
+      SFX.play('confirm'); if (window.speechSynthesis) speechSynthesis.cancel();
+      if (this.tourney) Tournament.finishMatch(this); else this.scene = 'title';
+    }
   },
 
   // ------------------------------------------------------------ fx
@@ -509,6 +543,9 @@ const Game = {
       case 'select': this.drawSelect(ctx); break;
       case 'fight': this.drawFight(ctx); break;
       case 'results': this.drawResults(ctx); break;
+      case 'board': Tournament.drawBoard(this, ctx); break;
+      case 'entry': Tournament.drawEntry(this, ctx); break;
+      case 'controls': Tournament.drawControls(this, ctx); break;
     }
     if (SFX.muted) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = '12px Arial'; ctx.textAlign = 'right'; ctx.fillText('MUTED (M)', W - 8, H - 8); }
   },
@@ -662,7 +699,7 @@ const Game = {
     ctx.fillStyle = '#9aa'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'center'; ctx.fillText('FISCAL QTR', W / 2, y - 2);
     this.outlined(ctx, String(secs).padStart(2, '0'), W / 2, y + 20, 34, secs <= 10 ? '#ff5a4a' : '#ffd84a');
     ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '10px Arial'; ctx.textAlign = 'center';
-    ctx.fillText(`TOP ORIGINATOR ${fmtCash(this.topEarner)}`, W / 2, 12);
+    ctx.fillText(`HIGH SCORE ${fmtCash(this.topEarner)}`, W / 2, 12);
   },
 
   drawBigText(ctx) {
@@ -730,17 +767,17 @@ const Game = {
     ctx.fillStyle = g; ctx.fillText('BANK FIGHTER', 0, 0);
     ctx.restore();
     this.outlined(ctx, 'II: MORTGAGE WARS EDITION', W / 2, 190, 26, '#ff5a4a');
-    const items = ['1 PLAYER  vs  CPU', '2 PLAYERS  VERSUS', `CPU: ${['INTERN', 'MANAGER', 'CEO'][this.cpuLevel]}  ◀ ▶`, 'HOW TO PLAY'];
+    const items = ['1 PLAYER  vs  CPU', '2 PLAYERS  VERSUS', 'TOURNAMENT', `CPU: ${['INTERN', 'MANAGER', 'CEO'][this.cpuLevel]}  ◀ ▶`, 'HOW TO PLAY'];
     items.forEach((t, i) => {
       const sel = i === this.menuIdx;
-      const yy = 270 + i * 44;
+      const yy = 262 + i * 38;
       if (sel) {
         ctx.fillStyle = 'rgba(255,216,74,0.18)'; ctx.fillRect(W / 2 - 170, yy - 18, 340, 36);
         this.outlined(ctx, '$', W / 2 - 150 + Math.sin(this.anim * 0.2) * 3, yy, 28, '#7dff6b');
       }
       this.outlined(ctx, t, W / 2, yy, sel ? 28 : 24, sel ? '#ffd84a' : '#ddd');
     });
-    if (Math.floor(this.anim / 30) % 2) this.outlined(ctx, 'PRESS ENTER', W / 2, 460, 20, '#fff');
+    if (Math.floor(this.anim / 30) % 2) this.outlined(ctx, 'PRESS ENTER', W / 2, 468, 20, '#fff');
     ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.font = '11px Arial'; ctx.textAlign = 'center';
     ctx.fillText('A parody. Not affiliated with, endorsed by, or insured by any actual bank.   M = mute', W / 2, 525);
   },
@@ -779,8 +816,11 @@ const Game = {
   drawSelect(ctx) {
     Stage.draw(ctx, this);
     ctx.fillStyle = 'rgba(5,5,20,0.7)'; ctx.fillRect(0, 0, W, H);
-    this.outlined(ctx, 'SELECT YOUR LENDER', W / 2, 34, 38, '#ffd84a');
     const s = this.sel;
+    const oppStage = this.tourney && s.done[0] && !s.done[1];
+    const rivals = this.tourney && s.done[0] ? this.rivalsOf(this.selected(0)) : null;
+    this.outlined(ctx, oppStage ? 'SELECT YOUR OPPONENT' : 'SELECT YOUR CHAMPION', W / 2, 34, 38, oppStage ? '#ff5a4a' : '#ffd84a');
+    if (this.tourney) this.outlined(ctx, 'TOURNAMENT · CPU: MANAGER', W - 10, 14, 13, '#ff5af0', 'right');
     const sides = [this.teamIds('roy'), this.teamIds('comp')];
     const all = this.rosterOrder();
     const n = all.length, gap = Math.min(300, 900 / n), w = gap - 30, h = 310, y = 92;
@@ -793,7 +833,8 @@ const Game = {
       ctx.fillStyle = team.color; ctx.globalAlpha = 0.85; ctx.fillRect(x0, y - 26, x1 - x0, 20); ctx.globalAlpha = 1;
       this.outlined(ctx, team.name, (x0 + x1) / 2, y - 16, 16, '#fff');
     });
-    const cursors = [0, 1].map(p => ({ p, id: (p === 0 || this.mode === '2p' || s.done[1]) ? this.selected(p) : null }));
+    const cursors = [0, 1].map(p => ({ p, id: (p === 0 || this.mode === '2p' || s.done[1]) ? this.selected(p)
+      : oppStage && s.opp < rivals.length ? rivals[s.opp] : null }));
     all.forEach((id, i) => {
       const ch = CHARACTERS[id], right = ch.team === 'comp', x = xOf(i);
       const g = ctx.createLinearGradient(0, y, 0, y + h);
@@ -814,7 +855,16 @@ const Game = {
         this.outlined(ctx, label + (s.done[c.p] ? ' ✓' : ''), c.p === 0 ? x - w / 2 + 30 : x + w / 2 - 34, y + 22 + inset, 22, col);
       }
     });
-    const hint = this.mode === '1p' ? 'A/D or ←/→ to choose · F or ENTER to confirm' : 'P1: A/D + F    ·    P2: ←/→ + J (or Num1)';
+    if (rivals) {                                       // RANDOM opponent button under the rival team
+      const i0 = all.indexOf(rivals[0]), i1 = all.indexOf(rivals[rivals.length - 1]);
+      const x0 = xOf(i0) - w / 2, x1 = xOf(i1) + w / 2, ry = 478;
+      const on = s.done[1] ? s.oppRandom : s.opp === rivals.length;
+      ctx.fillStyle = on ? 'rgba(255,90,74,0.35)' : 'rgba(255,255,255,0.08)'; ctx.fillRect(x0, ry, x1 - x0, 30);
+      if (on) { ctx.strokeStyle = '#ff5a4a'; ctx.lineWidth = s.done[1] ? 4 : 2 + Math.sin(this.anim * 0.25) * 1.5; ctx.strokeRect(x0, ry, x1 - x0, 30); }
+      this.outlined(ctx, s.done[1] && s.oppRandom ? `RANDOM: ${CHARACTERS[s.cpuId].name}` : '?  RANDOM OPPONENT  ?', (x0 + x1) / 2, ry + 15, 18, on ? '#fff' : '#aaa');
+    }
+    const hint = oppStage ? 'A/D or ←/→ to choose your opponent · F or ENTER to confirm · ESC to go back'
+      : this.mode === '1p' ? 'A/D or ←/→ to choose · F or ENTER to confirm' : 'P1: A/D + F    ·    P2: ←/→ + J (or Num1)';
     this.outlined(ctx, hint, W / 2, 528, 15, '#bbb', 'center', 'Arial');
   },
 
@@ -825,11 +875,12 @@ const Game = {
     const ch = r.w.ch;
     const hop = ch.pose.win === ch.pose.jump ? Math.abs(Math.sin(r.t * 0.08)) * 14 : 0;
     this.drawFrame(ctx, ch.id, ch.pose.win, 200, 500 - hop, 340, false, r.w.alt);
-    const roy = ch.team === 'roy';
-    this.outlined(ctx, roy ? 'COMPETITION DEFEATED' : 'BEATEN BY THE COMPETITION', 640, 40, 28, roy ? '#7dff6b' : '#ff5a4a');
+    const roy = ch.team === 'roy', humanLost = this.isHuman(r.l);
+    this.outlined(ctx, roy ? 'COMPETITION DEFEATED' : 'THE COMPETITION WINS', 640, 40, 28, this.isHuman(r.w) ? '#7dff6b' : '#ff5a4a');
     this.outlined(ctx, `${ch.name} WINS!`, 640, 88, 56, '#ffd84a');
-    this.outlined(ctx, roy ? `${r.l.ch.name}: ${r.w.wins} QUARTER${r.w.wins === 1 ? '' : 'S'} LOST`
-                           : 'BETTER LUCK NEXT YEAR', 640, 132, 22, roy ? '#ff5a4a' : '#ffb0a8');
+    // "better luck next year" only when a player (not the CPU) lost
+    this.outlined(ctx, humanLost ? 'BETTER LUCK NEXT YEAR' : `${r.l.ch.name}: ${r.w.wins} QUARTER${r.w.wins === 1 ? '' : 'S'} LOST`,
+                  640, 132, 22, humanLost ? '#ffb0a8' : '#ff5a4a');
     // speech bubble
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.roundRect(420, 165, 440, 80, 14); ctx.fill(); ctx.stroke();
@@ -844,7 +895,7 @@ const Game = {
     };
     this.outlined(ctx, 'FUNDED MORTGAGE VOLUME', 640, 290, 22, '#8fd0ff');
     row(a, 330); row(b, 368);
-    if (r.record) this.outlined(ctx, '★ NEW TOP ORIGINATOR! ★', 640, 420, 28, '#ff5af0');
+    if (r.record) this.outlined(ctx, '★ NEW HIGH SCORE! ★', 640, 420, 28, '#ff5af0');
     if (r.t > 60 && Math.floor(this.anim / 30) % 2) this.outlined(ctx, 'PRESS ENTER', 640, 480, 20, '#fff');
   },
 

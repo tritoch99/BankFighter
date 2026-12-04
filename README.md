@@ -15,8 +15,24 @@ Once a match is decided it goes straight to **FINISH THEM**: the winner mashes p
 special to fill a gauge that drains on its own and fights back. It always takes at least 4 seconds,
 with the loser shoving the gauge back near the top. Fill it for that fighter's finisher (Artie's hat
 barrage, Battle S's repeated pug charges, MS's briefcase smash out of the arena, Green Guy's twister, Scotta's claw flurry, the Penguin's ice block); run out of time and the loser just tips
-over. Then it's either *Competition Defeated* or *Beaten by the Competition, better luck next year*.
+over. Then it's either *Competition Defeated* or *The Competition Wins*, plus *better luck next year*
+if a player (not the CPU) lost.
 The mash difficulty is tuned in `FINISH` at the top of `js/finisher.js`.
+
+## Tournament
+
+For a crowd taking turns on one computer: pick **TOURNAMENT** on the title screen. Each player
+picks any champion, then an opponent from the other team (or RANDOM), sees a big Player 1
+controls card, and plays one match (best of 3 quarters) against that CPU, always on MANAGER
+(normal) difficulty. Their score is the mortgage volume they funded. If it beats the 5th-best
+score, they type their name (keyboard, up to 12 characters) onto the leaderboard, which also
+shows their fighter and team, and the lowest entry drops off; then the board shows, ready for
+the next challenger.
+
+- The board is saved in the browser (`localStorage`), so it survives reloads but belongs to
+  that browser on that computer.
+- Press **Delete twice** on the leaderboard to clear it for a new event.
+- Quitting a match from the pause menu forfeits: no score is recorded.
 
 ## Run
 
@@ -59,6 +75,7 @@ Then open http://localhost:8765
 - `js/fighter.js`: fighter state machine, puppet rendering, hitboxes, hat projectile
 - `js/game.js`: scenes, round flow, HUD, scoring
 - `js/finisher.js`: the Finish Them mash gauge and each character's finisher
+- `js/tournament.js`: Tournament mode leaderboard and name entry
 - `js/ai.js`: CPU opponent
 - `js/stage.js`: stage background
 - `js/audio.js`: synthesized sound effects and speech-synth announcer
